@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import {cadConfigured,extractCadDocument} from "./autocad/client.mjs";
 import path from "node:path";
 import ExcelJS from "exceljs";
 import mammoth from "mammoth";
@@ -25,6 +26,7 @@ import {
 // Portable document processing: no Office, Python or host-specific runtime.
 export async function extractDocument(file) {
   const ext = path.extname(file).toLowerCase();
+  if([".dwg",".dxf"].includes(ext)&&cadConfigured())return extractCadDocument(file);
   if(ext==='.pptx'){const parsed=await readPresentation(file);return{...parsed,visualContent:true,visualMetadataVersion:2,pageCount:parsed.slides.length};}
   if (ext === ".docx") {
     const raw = await mammoth.extractRawText({ path: file });

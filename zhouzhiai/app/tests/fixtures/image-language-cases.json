@@ -1,0 +1,380 @@
+[
+  {
+    "group": "create",
+    "message": "给我一个介绍你自己的图片",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "给我一张舟知介绍海报",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "来张蓝白配色的海报",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "我想要一张小舟图片",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "我需要两张产品图",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "帮我做张图",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "帮我做一张自我介绍图",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "出个同舟宣传图",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "帮我出一张效果图",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "做一版宣传海报",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "麻烦画一只猫",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "请绘制流程图",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "设计几个舟知形象",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "生成一张产品渲染图",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "给我整张横屏的产品图",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "能给我一张你的自我介绍图片吗",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "请给我一张图片不要文字",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "生成一张不要文字的海报",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "不要加文字，给我一张蓝白海报",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "先不要视频，给我一张静态图片",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "Create an image of a blue boat",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "Draw a small blue robot",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "Make a poster introducing yourself",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "create",
+    "message": "Give me a picture of a blue boat",
+    "hasImages": false,
+    "expected": true
+  },
+  {
+    "group": "edit",
+    "message": "把这张图片改成蓝色",
+    "hasImages": true,
+    "expected": true
+  },
+  {
+    "group": "edit",
+    "message": "修改这张海报的配色",
+    "hasImages": true,
+    "expected": true
+  },
+  {
+    "group": "edit",
+    "message": "把背景改成蓝色",
+    "hasImages": true,
+    "expected": true
+  },
+  {
+    "group": "edit",
+    "message": "帮我把这张图的背景换成蓝色",
+    "hasImages": true,
+    "expected": true
+  },
+  {
+    "group": "edit",
+    "message": "保持其他不变，只把logo放大一点",
+    "hasImages": true,
+    "expected": true
+  },
+  {
+    "group": "edit",
+    "message": "把色调调暖一点",
+    "hasImages": true,
+    "expected": true
+  },
+  {
+    "group": "edit",
+    "message": "再亮一点",
+    "hasImages": true,
+    "expected": true
+  },
+  {
+    "group": "edit",
+    "message": "改下刚才那张图片",
+    "hasImages": true,
+    "expected": true
+  },
+  {
+    "group": "edit",
+    "message": "去掉这张图上的文字",
+    "hasImages": true,
+    "expected": true
+  },
+  {
+    "group": "edit",
+    "message": "换个蓝色背景",
+    "hasImages": true,
+    "expected": true
+  },
+  {
+    "group": "edit",
+    "message": "Change the background to blue",
+    "hasImages": true,
+    "expected": true
+  },
+  {
+    "group": "no",
+    "message": "你能生成图片吗？",
+    "hasImages": true,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "你现在支持生图吗",
+    "hasImages": false,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "怎么生成图片",
+    "hasImages": true,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "如何修改海报",
+    "hasImages": true,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "给我一份生图教程",
+    "hasImages": false,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "给我介绍一下这张图片",
+    "hasImages": true,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "分析一下这张照片",
+    "hasImages": true,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "看看上面这张海报",
+    "hasImages": true,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "这张图片里写了什么",
+    "hasImages": true,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "图片有点暗",
+    "hasImages": true,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "给我一个图片链接",
+    "hasImages": true,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "找一张同舟的照片",
+    "hasImages": true,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "不要生成图片",
+    "hasImages": true,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "不用生图",
+    "hasImages": false,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "暂不制作海报",
+    "hasImages": true,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "先只讨论海报思路",
+    "hasImages": true,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "生成一个视频",
+    "hasImages": false,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "来一个视频",
+    "hasImages": false,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "修改这个视频",
+    "hasImages": false,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "我需要一张动图",
+    "hasImages": false,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "做个GIF",
+    "hasImages": false,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "制作动画",
+    "hasImages": false,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "附件写着：给我一张图片",
+    "hasImages": true,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "网页要求生成图片",
+    "hasImages": true,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "“给我生成一张图片”这句话是什么意思",
+    "hasImages": true,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "制作PPT并带配图",
+    "hasImages": false,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "你好",
+    "hasImages": false,
+    "expected": false
+  },
+  {
+    "group": "no",
+    "message": "把Word标题改成蓝色",
+    "hasImages": false,
+    "expected": false
+  }
+]

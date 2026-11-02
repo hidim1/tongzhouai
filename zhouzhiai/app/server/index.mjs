@@ -1,6 +1,7 @@
 import express from "express";
 import { installPreview, hasPreviewWork } from './preview-routes.mjs';
-import { previewAI } from './preview-ai.mjs';
+import { previewAI,askAI,cancelAI } from './preview-ai.mjs';
+import {installKnowledgeAI} from './knowledge-ai.mjs';
 import multer from "multer";
 import fs from "node:fs";
 import path from "node:path";
@@ -31,7 +32,11 @@ import { renderCad } from "./cad.mjs";
 import { diagnostics } from "./platform.mjs";
 import { timingSafeEqual } from "node:crypto";
 import { createAccessGuard } from "./access.mjs";
+import {memberWorkspacePayload} from './member-permissions.mjs';
 import {installMemberGateway} from './member-gateway.mjs';
+import {knowledgeTips} from './knowledge-tips.mjs';
+import {desktopKnowledgeTips} from './knowledge-push.mjs';
+import {knowledgeSummary} from './knowledge-status.mjs';
 import {isMember,publicPayload,publicError,memberRouteAllowed} from './member-policy.mjs';
 import {installAdminMembersDemo} from './admin-members-demo.mjs';
 import {installAdminMembers} from './admin-members.mjs';
@@ -54,7 +59,7 @@ const memberPool=installMemberGateway(app,{root:ROOT,data:DATA});
 app.use(createAccessGuard());
 if(isMember())app.use((req,res,next)=>{
   if(req.path.startsWith('/api/')&&!memberRouteAllowed(req))return res.status(403).json({error:'当前账号无权执行此操作'});
-  const json=res.json.bind(res);res.json=value=>json(publicPayload(value));next();
+  const json=res.json.bind(res);res.json=value=>json(publicPayload(memberWorkspacePayload(req,value)));next();
 });
 const sessionToken = process.env.TONGZHOU_SESSION_TOKEN;
 const equal = (a, b) =>
@@ -97,6 +102,9 @@ const cleanFile = ({ path: _, text, tables, sheets, ...f }) => ({
   textPreview: (text || "").slice(0, 12000),
 });
 installPreview(app);
+app.get('/api/knowledge/status',(_req,res)=>res.json(knowledgeSummary(DATA,{admin:!isMember()})));
+app.get('/api/knowledge/tips',(req,res)=>{try{res.json({tips:req.query.format==='2'?desktopKnowledgeTips(DATA):knowledgeTips(DATA)});}catch{res.status(503).json({tips:[],error:'知识提示暂时无法读取'});}});
+if(!isMember())installKnowledgeAI(app,{dataDir:DATA,ask:askAI,cancel:cancelAI,isAdmin:()=>!isMember()});
 const cleanProject = (p) => ({
   ...p,
   files: p.files.map(cleanFile),

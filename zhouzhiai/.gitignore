@@ -26,3 +26,7 @@ reference_materials/
 *.key
 *.p12
 .DS_Store
+
+# Local upstream skill copies have separate redistribution terms.
+app/assistant-skills/upstream/
+app/assistant-skills/library.json

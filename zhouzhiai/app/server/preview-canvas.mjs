@@ -1,4 +1,22 @@
 export const validColor=c=>/^#[0-9a-f]{6}$/i.test(c||'');
+// Preserve existing paint order: only promote an earlier shape that is an
+// unambiguous text backing, with no partial overlap or later background cover.
+export function normalizePresentationLayers(plan){
+ if(!plan||!Array.isArray(plan.slides))return plan;
+ const result=structuredClone(plan);
+ const overlap=(p,q)=>Math.min(p.x+p.width,q.x+q.width)-Math.max(p.x,q.x)>2&&Math.min(p.y+p.height,q.y+q.height)-Math.max(p.y,q.y)>2;
+ const contains=(p,q)=>q.x>=p.x&&q.y>=p.y&&q.x+q.width<=p.x+p.width&&q.y+q.height<=p.y+p.height;
+ for(const slide of result.slides||[]){
+  const elements=slide.elements||[];
+  for(const [index,shape] of elements.entries()){
+   if(shape.kind!=='shape'||shape.layer!=='content'||!['rect','roundRect','ellipse'].includes(shape.geometry))continue;
+   const touched=elements.map((e,i)=>({e,i})).filter(({e,i})=>i!==index&&overlap(shape,e));
+   if(!touched.some(({e,i})=>e.kind==='text'&&i>index&&contains(shape,e)))continue;
+   if(touched.every(({e,i})=>['image','shape'].includes(e.kind)&&e.layer==='background'?i<index:e.kind==='text'&&i>index&&contains(shape,e)))shape.layer='background';
+  }
+ }
+ return result;
+}
 export function canvasProblems(plan){
  const issues=[],assetIds=new Set((plan.assets||[]).map(a=>a.id));
  const references=plan.slides.flatMap(s=>s.elements||[]).filter(e=>e.kind==='image').map(e=>e.assetId);

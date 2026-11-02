@@ -24,7 +24,7 @@ test('密码读写桥仅接受受信任登录页主框架，无文件或电脑�
  assert.ok(isLoginSender(event,webContents,origin));frame.url=origin+'/';assert.equal(isLoginSender(event,webContents,origin),false);
  frame.url='https://example.org/member/login';assert.equal(isLoginSender(event,webContents,origin),false);frame.url=origin+'/member/activate';
  assert.equal(isLoginSender({...event,senderFrame:{url:frame.url}},webContents,origin),false);assert.equal(isLoginSender({...event,sender:{}},webContents,origin),false);
- let exposed;vm.runInNewContext(fs.readFileSync(new URL('../member-client/preload.cjs',import.meta.url),'utf8'),{require:()=>({contextBridge:{exposeInMainWorld:(_name,value)=>{exposed=value;}},ipcRenderer:{invoke:()=>{}}})});assert.deepEqual(Object.keys(exposed),['read','save','clear']);assert.ok(Object.isFrozen(exposed));
+ let exposed;vm.runInNewContext(fs.readFileSync(new URL('../member-client/preload.cjs',import.meta.url),'utf8'),{require:()=>({contextBridge:{exposeInMainWorld:(name,value)=>{if(name==='zhouzhiLogin')exposed=value;}},ipcRenderer:{invoke:()=>{}}})});assert.deepEqual(Object.keys(exposed),['read','save','clear']);assert.ok(Object.isFrozen(exposed));
 });
 const element=props=>({value:'',checked:false,disabled:false,listeners:{},addEventListener(name,fn){this.listeners[name]=fn;},setAttribute(name,value){this[name]=value;},...props});
 function fixture({saved=null,bridge=true,success=true}={}){
@@ -61,5 +61,5 @@ test('客户端登录/激活页移除底部连接提示，但不改账号、密�
  assert.match(memberPage(true),/分隔线自动补齐/);
  const gateway=fs.readFileSync(new URL('../server/member-gateway.mjs',import.meta.url),'utf8');
  assert.match(gateway,/HttpOnly; SameSite=Strict/);
- assert.match(gateway,/req\.get\('origin'\)!==origin/);
+ assert.match(gateway,/req\.get\('origin'\)!==requestOrigin/);
 });

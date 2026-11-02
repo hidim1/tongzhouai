@@ -35,10 +35,11 @@ assert.ok(fs.existsSync(path.join(base,'舟知.exe'))&&fs.existsSync(path.join(b
 fs.cpSync(base,unpacked,{recursive:true});
 fs.writeFileSync(path.join(unpacked,'zhouzhi-crossflow-v1.ico'),ico);
 const appDir=path.join(scratch,'app');fs.mkdirSync(appDir);
-for(const name of ['main.cjs','preload.cjs','credentials.cjs','navigation.cjs','package.json','icon.png'])fs.copyFileSync(path.join(root,'member-client',name),path.join(appDir,name));
+const clientFiles=require('../member-client/files.cjs');
+for(const name of clientFiles){fs.mkdirSync(path.dirname(path.join(appDir,name)),{recursive:true});fs.copyFileSync(path.join(root,'member-client',name),path.join(appDir,name));}
 await asar.createPackage(appDir,path.join(unpacked,'resources/app.asar'));
 const packed=asar.listPackage(path.join(unpacked,'resources/app.asar')).sort();
-assert.deepEqual(packed,['/credentials.cjs','/icon.png','/main.cjs','/navigation.cjs','/package.json','/preload.cjs']);
+assert.deepEqual(packed.filter(n=>!['/companion','/companion/assets'].includes(n)),clientFiles.map(n=>'/'+n).sort());
 const exePath=path.join(unpacked,'舟知.exe');
 const original=fs.readFileSync(exePath);
 const exe=ResEdit.NtExecutable.from(original,{ignoreCert:true});

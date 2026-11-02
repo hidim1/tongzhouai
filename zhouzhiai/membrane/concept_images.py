@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import Request, urlopen, build_opener, HTTPRedirectHandler
 
 from PIL import Image
 
@@ -107,6 +107,31 @@ def load_config():
 
 class ImageJobError(RuntimeError):
     pass
+
+
+def secure_image_url(value):
+    """Use HTTPS even when the authenticated API advertises a plain HTTP URL."""
+    try:
+        parsed = urlparse(value)
+        if not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError('Invalid image host')
+        if parsed.scheme == 'http' and parsed.port in (None, 80):
+            host = parsed.netloc.rsplit(':', 1)[0] if parsed.port == 80 else parsed.netloc
+            parsed = parsed._replace(scheme='https', netloc=host)
+        if parsed.scheme != 'https':
+            raise ValueError('Invalid image scheme')
+        # Accessing .port also rejects malformed ports before any connection.
+        parsed.port
+        return parsed.geturl()
+    except (ValueError, TypeError, AttributeError):
+        raise ImageJobError('生图服务返回了无效或不安全的图片地址') from None
+
+
+class HTTPSOnlyImageRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urlparse(newurl).scheme != 'https':
+            raise ImageJobError('图片下载不允许重定向到非 HTTPS 地址')
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 class ImageJobs:
@@ -314,12 +339,13 @@ class ImageJobs:
                     self.active.discard(quote_id)
                 self.pending.task_done()
 
-    def _request_image(self, prompt, reference=None, model=None):
-        payload = {"model": model or self.config["IMAGE_MODEL"], "prompt": prompt, "size": "3840x2160",
-                   "aspect_ratio": "16:9", "quality": "high", "response_format": "url", "n": 1}
-        if reference:
-            payload["images"] = [{"image_url": reference}]
-        endpoint = "/images/edits" if reference else "/images/generations"
+    def _request_image(self, prompt, reference=None, model=None, *, size="3840x2160", aspect_ratio="16:9", references=None):
+        payload = {"model": model or self.config["IMAGE_MODEL"], "prompt": prompt, "size": size,
+                   "aspect_ratio": aspect_ratio, "quality": "high", "response_format": "b64_json", "n": 1}
+        refs = references if references is not None else ([reference] if reference else [])
+        if refs:
+            payload["images"] = [{"image_url": value} for value in refs]
+        endpoint = "/images/edits" if refs else "/images/generations"
         request = Request(self.config["IMAGE_API_BASE_URL"].rstrip("/") + endpoint,
                           data=json.dumps(payload).encode(), headers={"Authorization": "Bearer " + self.config["IMAGE_API_KEY"], "Content-Type": "application/json"})
         try:
@@ -327,16 +353,23 @@ class ImageJobs:
                 result = json.loads(response.read(64 * 1024 * 1024))
             item = result["data"][0]
             url = item.get("url")
-            if url:
-                if urlparse(url).scheme != "https":
-                    raise ImageJobError("生图服务返回了非 HTTPS 图片地址")
+            # Prefer pixels delivered inside the authenticated HTTPS response.
+            # Some compatible services advertise a separate HTTP-only image host.
+            if item.get("b64_json"):
+                raw = base64.b64decode(item["b64_json"], validate=True)
+                url = None
+            elif url:
+                url = secure_image_url(url)
                 # No Authorization header is forwarded to the image host.
-                with urlopen(url, timeout=120) as response:
+                # Redirects cannot downgrade the download back to plaintext.
+                with build_opener(HTTPSOnlyImageRedirect()).open(url, timeout=120) as response:
                     raw = response.read(40 * 1024 * 1024 + 1)
                 if len(raw) > 40 * 1024 * 1024:
                     raise ImageJobError("上游图片过大")
             else:
-                raw = base64.b64decode(item["b64_json"], validate=True)
+                raise ValueError('No image content')
+            if len(raw) > 40 * 1024 * 1024:
+                raise ImageJobError("上游图片过大")
             return raw, url
         except HTTPError as error:
             raise ImageJobError(f"生图服务返回 HTTP {error.code}，请检查模型权限、额度或稍后重试") from None

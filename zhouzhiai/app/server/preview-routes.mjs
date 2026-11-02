@@ -10,12 +10,14 @@ import { extractDocument } from './documents.mjs';
 import { templates, candidates, templateCatalog, selectedModules, expandAssembly, validatePlan, demoPlan, procurementSubtotal, actions } from './preview-core.mjs';
 import { askAI, groupedAssemblySchema, selectionSchema, cancelAI,pauseAI,steerAI } from './preview-ai.mjs';
 import {createAssistant} from './preview-assistant.mjs';
+import {interactionMode} from './assistant-modes.mjs';
 import {publicAssistantJob} from './preview-search.mjs';
 import { makePresentation, presentationInstructions } from './preview-presentation.mjs';
 import { providerStatus, redact } from './provider.mjs';
 import { archiveItem, restoreItem } from './preview-archive.mjs';
 import { installWorkflow } from './preview-workflow-routes.mjs';
 import { directionContext, filesSnapshot, detailedBudget, invalidateBudget, versionChanged } from './preview-workflow.mjs';
+import {previewResourceAllowed} from './member-permissions.mjs';
 import {assertPublicOutput} from './member-policy.mjs';
 import {makeDocument,makeMarkdown} from './preview-document.mjs';
 import {makeWorkbook} from './preview-workbook.mjs';
@@ -45,12 +47,12 @@ async function artifact(title,format,body,columns=[],rows=[],scope='通用输出
   const filename=safe(title).replace(/\.(xlsx|docx|md|pptx)$/i,'')+'.'+format, target=path.join(out,id+'.'+format);
   if(scope==='通用输出'&&options.jobId&&['docx','xlsx'].includes(format)){
    let contentCheck;
-   await buildReviewedOffice({cancelled:options.cancelled,build:async readableLayout=>{if(format==='docx')await makeDocument(title,body,target,{readableLayout,design:options.design});else await makeWorkbook(title,body,columns,rows,target,{extraSheets,plan:options.workbook,readableLayout,design:options.design});contentCheck=await verifyOfficeContent(target,{format,title,body,columns,rows,extraSheets,workbook:options.workbook});},review:attempt=>reviewOffice(target,path.join(dir,'document-build',id,'attempt-'+attempt),{askAI,id:options.jobId,cancelled:options.cancelled,design:options.design})});
+   await buildReviewedOffice({cancelled:options.cancelled,build:async readableLayout=>{if(format==='docx')await makeDocument(title,body,target,{readableLayout,design:options.design});else await makeWorkbook(title,body,columns,rows,target,{extraSheets,plan:options.workbook,readableLayout,design:options.design,cancelled:options.cancelled});contentCheck=await verifyOfficeContent(target,{format,title,body,columns,rows,extraSheets,workbook:options.workbook});},review:attempt=>reviewOffice(target,path.join(dir,'document-build',id,'attempt-'+attempt),{askAI,id:options.jobId,cancelled:options.cancelled,design:options.design})});
    options.onContentVerified?.(contentCheck);
    return {id,name:filename,path:target,url:'/api/preview/outputs/'+id,createdAt:new Date().toISOString(),version:1};
   }
   if(format==='pptx') {
-    const buildDir=path.join(dir,'presentation-build',id),settings={...options,root:ROOT,allowGenerated:process.env.ZHOUZHI_PRESENTATION_IMAGES!=='0',generateImage:payload=>runBridge(payload,720000),...(options.jobId?{review:({plan,previews})=>reviewPresentation(plan,previews,{askAI,id:options.jobId,cancelled:options.cancelled})}:{})};
+    const buildDir=path.join(dir,'presentation-build',id),settings={...options,root:ROOT,allowGenerated:options.allowGeneratedImages!==false&&process.env.ZHOUZHI_PRESENTATION_IMAGES!=='0',generateImage:payload=>runBridge(payload,720000),...(options.jobId?{review:({plan,previews})=>reviewPresentation(plan,previews,{askAI,id:options.jobId,cancelled:options.cancelled})}:{})};
     try{
       try{await makePresentation(presentation,target,buildDir,settings);}catch(e){
        if(!options.jobId||presentation?.slides?.[0]?.layout!=='canvas'||!e.revisedPresentation&&!/PPT构图需要调整|PPT文字区域不足|PPT文字对比不足|PPT表格行距不足|PPT表格文字与页面背景/.test(e.message))throw e;
@@ -66,11 +68,13 @@ async function artifact(title,format,body,columns=[],rows=[],scope='通用输出
   else throw new Error('不支持该输出格式');
   return {id,name:filename,path:target,url:'/api/preview/outputs/'+id,createdAt:new Date().toISOString(),version:1};
 }
-function runBridge(payload,timeout=20000) {
+function runBridge(payload,timeout=20000,{cancelled=()=>false}={}) {
   return new Promise((resolve,reject)=>{
     const python=process.env.ZHOUZHI_PYTHON || PYTHON;
     const child=spawn(python,[path.join(ROOT,'../membrane/preview_bridge.py')],{env:process.env,stdio:['pipe','pipe','pipe']});let stdout='',stderr='';
     const timer=setTimeout(()=>{child.kill('SIGTERM');reject(new Error('预算/图片服务超时，请重试'));},timeout);
+    const cancelTimer=setInterval(()=>{if(cancelled()){child.kill('SIGTERM');}},300);
+    child.once('close',()=>clearInterval(cancelTimer));
     child.stdout.on('data',v=>stdout+=v);child.stderr.on('data',v=>stderr+=v);
     child.on('error',e=>{clearTimeout(timer);reject(e);});
     child.on('exit',code=>{clearTimeout(timer); if(code)reject(new Error('本地预算/图片服务失败：'+redact(stderr).slice(-300)));else{try{resolve(JSON.parse(stdout));}catch{reject(new Error('预算服务返回格式错误'));}}});
@@ -81,8 +85,9 @@ const imagePath=f=>f.preview&&/\.(png|jpe?g)$/i.test(f.preview)?f.preview:/\.(pn
 const imageInputs=files=>files.map(imagePath).filter(Boolean).slice(0,3);
 const fileContext = files => files.map(f=>({id:f.id,name:f.name,status:f.status,imageAttached:!!imagePath(f)&&imageInputs(files).includes(imagePath(f)),note:(f.parseNote||f.error||f.cadNote||'')+((f.text||'').length>30000?' 本文件文本超过本轮30000字符范围，未读取全部；不得宣称完整分析。':''),text:(f.text||'').slice(0,30000)}));
 export function installPreview(app) {
+  app.use((req,res,next)=>previewResourceAllowed(req,db)?next():res.status(403).json({error:'当前账号未获膜预算平台使用授权'}));
   installWorkflow(app,{db,save,runBridge,askAI,artifact,fileContext,imageInputs});
-  const assistant=createAssistant({db,save,askAI,steerAI,cancelAI,pauseAI,artifact,fileContext,imageInputs,extractDocument});
+  const assistant=createAssistant({db,save,askAI,steerAI,cancelAI,pauseAI,artifact,fileContext,imageInputs,extractDocument,generateImage:(payload,cancelled)=>runBridge(payload,720000,{cancelled})});
   const publicArtifact=({path:_,...f})=>f;
   app.get('/api/preview/state',(req,res)=>{
     const hidden=new Set([...db.sessions,...store.projects].filter(x=>x.archivedAt).map(x=>x.id));
@@ -97,9 +102,10 @@ export function installPreview(app) {
     const result=restoreItem((req.params.type==='sessions'?db.sessions:store.projects).find(x=>x.id===req.params.id));
     req.params.type==='sessions'?save():saveWorkspace();res.json(result);
   });
-  app.post('/api/preview/sessions',(req,res)=>{const s={id:uid('general'),name:String(req.body.name||'新工作对话').slice(0,50),messages:[],files:[]};db.sessions.push(s);save();res.json(s);});
+  app.post('/api/preview/sessions',(req,res)=>{const s={id:uid('general'),name:String(req.body.name||'新对话').slice(0,50),interactionMode:interactionMode(req.body.interactionMode,'chat'),messages:[],files:[]};db.sessions.push(s);save();res.json(s);});
+  app.patch('/api/preview/sessions/:id/mode',(req,res)=>res.json(assistant.setMode(req.params.id,req.body.interactionMode)));
   app.post('/api/preview/jobs/:id/cancel',async(req,res)=>{const j=db.jobs.find(j=>j.id===req.params.id);if(!j)throw new Error('任务不存在');if(j.type==='general')return res.json(await assistant.stop(j.id));if(j.status!=='running')throw new Error('任务已经结束');j.status='cancelled';j.error='已手动停止';save();await Promise.all([cancelAI(j.id),cancelAI(j.id+'-selection')]);res.json(publicAssistantJob(j));});
-  app.post('/api/preview/sessions/:id/files',upload.array('files',12),async(req,res)=>{
+  app.post('/api/preview/sessions/:id/files',(req,res,next)=>{const s=db.sessions.find(s=>s.id===req.params.id&&!s.archivedAt);if(!s)return res.status(404).json({error:'对话不存在'});if(interactionMode(s.interactionMode)==='chat')return res.status(400).json({error:'请先切换到工作模式，再添加资料'});next();},upload.array('files',12),async(req,res)=>{
     const s=db.sessions.find(s=>s.id===req.params.id&&!s.archivedAt);if(!s)throw new Error('会话不存在');
     for(const f of req.files||[]) {
       const name=Buffer.from(f.originalname,'latin1').toString('utf8'),id=uid('file');const target=path.join(dir,'uploads',id+path.extname(name));fs.renameSync(f.path,target);
@@ -189,5 +195,6 @@ export function installPreview(app) {
     void runBridge({action:'image',target,reference,description:`已人工核对的新项目清单：${JSON.stringify(v.rows.filter(r=>r.action!=='删除').map(({name,spec,material,quantity})=>({name,spec,material,quantity})))}\n布局要求：${String(req.body.description||'').slice(0,2000)}\n必须遵守已确认设备组成；不展示尺寸认证，不补造额外设备。只作概念展示，不作制造图、测量或采购依据。`},720000).then(result=>{j.status='completed';j.result=result;j.path=target;j.url='/api/preview/images/'+j.id;save();}).catch(e=>{j.status='failed';j.error=redact(e.message);save();});
   });
   app.get('/api/preview/images/:id',(req,res)=>{const j=db.images.find(j=>j.id===req.params.id&&j.status==='completed');if(!j)return res.sendStatus(404);res.sendFile(j.path);});
+  app.get('/api/preview/outputs/:id/preview',(req,res)=>{const f=db.jobs.filter(j=>j.type==='general').flatMap(j=>j.files||[]).find(f=>f.id===req.params.id&&f.mediaType==='image/png');if(!f)return res.sendStatus(404);res.set({'Content-Type':'image/png','Content-Disposition':'inline','X-Content-Type-Options':'nosniff'});res.sendFile(f.path);});
   app.get('/api/preview/outputs/:id',(req,res)=>{const f=[...db.jobs.flatMap(j=>j.files||[]),...db.versions.flatMap(v=>v.outputs||[])].find(f=>f.id===req.params.id);if(!f)return res.sendStatus(404);res.download(f.path,f.name);});
 }

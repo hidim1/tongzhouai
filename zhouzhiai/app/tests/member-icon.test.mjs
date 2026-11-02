@@ -9,8 +9,8 @@ test('安装快捷方式明确指向独立同舟图标，应用身份和激活�
  const installer=fs.readFileSync(new URL('../member-client/installer.nsi',import.meta.url),'utf8'),main=fs.readFileSync(new URL('../member-client/main.cjs',import.meta.url),'utf8'),config=fs.readFileSync(new URL('../member-client/builder.yml',import.meta.url),'utf8');
  assert.match(installer,/CreateShortCut "\$DESKTOP\\舟知.lnk" "\$INSTDIR\\舟知.exe" "" "\$INSTDIR\\zhouzhi-crossflow-v1.ico" 0/);
  assert.match(installer,/CreateShortCut "\$SMPROGRAMS\\舟知\\舟知.lnk"[^\n]+zhouzhi-crossflow-v1.ico/);
- assert.match(config,/afterPack: after-pack.cjs/);assert.match(main,/app.setAppUserModelId\('cn.crossflow.zhouzhi.member'\)/);
- assert.match(main,/app.setName\('舟知'\)/);assert.match(main,/installation.enc/);assert.match(main,/persist:zhouzhi-member/);
+ assert.match(config,/afterPack: after-pack.cjs/);assert.match(main,/app.setAppUserModelId\(deployment\?'cn.crossflow.zhouzhi.macserver.member':'cn.crossflow.zhouzhi.member'\)/);
+ assert.match(main,/app.setName\('舟知'\)/);assert.match(fs.readFileSync(new URL('../member-client/installation.cjs',import.meta.url),'utf8'),/installation.enc/);assert.match(main,/persist:zhouzhi-member/);
 });
 test('Windows 打包钩子替换可执行文件图标，同时保持 x64 架构',async t=>{
  const original=new URL('../member-release/win-unpacked/舟知.exe',import.meta.url);

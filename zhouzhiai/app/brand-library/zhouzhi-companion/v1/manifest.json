@@ -1,0 +1,63 @@
+{
+  "id": "zhouzhi-companion",
+  "version": 1,
+  "name": "舟知 · 同舟领航伙伴",
+  "approvedAt": "2026-10-29",
+  "scope": "shared-approved-brand",
+  "description": "舟知已定稿的官方小舟智能体形象，用于自我介绍、品牌宣传与相关静态图片。",
+  "features": [
+    "主体是拟人化小舟，不是人形机器人或普通对话图标。",
+    "白色圆润船首是脸部，深蓝色椭圆双眼；深蓝船底与船身相连。",
+    "船侧有青蓝与深蓝交织的流线形结构，体现同舟流体技术特色。",
+    "船内有层叠的白色膜片，体现膜分离业务。",
+    "半透明青蓝三角帆，带同舟六边形品牌标识；保持标识结构，不随意镜像或变形。",
+    "两侧是白色小鳍状手臂，配青蓝袖口；整体亲和、精致、立体。",
+    "标准色为深海军蓝、青蓝、白色；可随主题变化背景与动作，但保持核心轮廓、材质与品牌辨识。"
+  ],
+  "defaults": [
+    "idle",
+    "front"
+  ],
+  "assets": {
+    "approved-board": {
+      "file": "approved-board.png",
+      "sha256": "eeae9ea545911f3b3f5dea88a568b9540c41d7d6cff98cb15939364810ffff39",
+      "role": "approved-design-board"
+    },
+    "back": {
+      "file": "back.png",
+      "sha256": "db8880edf93be175fd3fb0fdc3e4f885dfa1a0dce2081f6cfa66c8a664c92a48",
+      "role": "character-reference"
+    },
+    "complete": {
+      "file": "complete.png",
+      "sha256": "f71a48ef58b4928a81fe163e11bb494c0632a29a871e2aabb6cdb8858fe60835",
+      "role": "character-reference"
+    },
+    "front": {
+      "file": "front.png",
+      "sha256": "03dd4352c83ca79aa28d473c64ed23bf41f1f78d31454cccd446dbd2fdbef3cf",
+      "role": "character-reference"
+    },
+    "idle": {
+      "file": "idle.png",
+      "sha256": "4c5218fc0412ebb48cf3de1878f426e166a38914910bee1de86ef337f2a9ff6b",
+      "role": "character-reference"
+    },
+    "left": {
+      "file": "left.png",
+      "sha256": "91e7bde1e9ec8d620377c70a6fff1e9a1b3147519931967ea52e55bb139e4fb8",
+      "role": "character-reference"
+    },
+    "right": {
+      "file": "right.png",
+      "sha256": "3193cccd29e103a11a08d6fca11356cf2890d15f4fe6c6d761f2b13d3e7c4c34",
+      "role": "character-reference"
+    },
+    "thinking": {
+      "file": "thinking.png",
+      "sha256": "c22f3f990040467f7e800a0ee407e79503050654d6c545f7f3d031d3028f032d",
+      "role": "character-reference"
+    }
+  }
+}

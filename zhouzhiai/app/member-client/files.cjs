@@ -1,0 +1,2 @@
+// Explicit client-only package allowlist: no server code, secrets or business history.
+module.exports=['credentials.cjs','endpoint.cjs','icon.png','installation.cjs','main.cjs','navigation.cjs','package.json','preload.cjs','companion.cjs','companion-preload.cjs','companion/index.html','companion/renderer.js','companion/styles.css',...['idle','thinking','complete','front','left','right','back'].map(name=>'companion/assets/'+name+'.png')];

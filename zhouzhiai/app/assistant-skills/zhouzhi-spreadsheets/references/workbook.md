@@ -1,0 +1,1 @@
+通过zhouzhi_structure及zhouzhi_inspect_template确认版本、原公式和样式。写入或加表用zhouzhi_edit_workbook，保留原生对象并另存版本；不要自行执行宏、外链或网络公式。新增行不自动意味着旧汇总范围扩大，须明确相关公式范围。长表需要完整范围的汇总和缺项计数，不只核对首尾样本。

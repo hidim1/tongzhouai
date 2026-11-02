@@ -28,18 +28,23 @@ export async function verifyOfficeContent(file,{format,title,body='',columns=[],
   const expected=workbookSheets(columns,rows,extraSheets,workbook),wb=new ExcelJS.Workbook();await wb.xlsx.readFile(file);
   if(wb.worksheets.length!==expected.length)fail();let checkedCells=0,dataRows=0;
   for(const [i,s] of expected.entries()){
-   const sheet=wb.worksheets[i];if(sheet.name!==s.name)fail();const cells=new Map(),put=(r,c,v)=>{if(v!==null&&v!==undefined&&v!=='')cells.set(sheet.getCell(r,c).address,v);};
+   const sheet=wb.worksheets[i];if(sheet.name!==s.name)fail();const cells=new Map(),noteCells=new Set(),put=(r,c,v)=>{if(v!==null&&v!==undefined&&v!=='')cells.set(sheet.getCell(r,c).address,v);};
    const plain=v=>nodeText(parseMarkdown(String(v??''))).trim();
    put(2,1,i===0?documentTitle(title):s.name);s.columns.forEach((c,j)=>put(4,j+1,plain(c.label)));s.rows.forEach((r,k)=>r.forEach((v,j)=>put(5+k,j+1,v)));dataRows+=s.rows.length;
    if(i===0&&body.trim()){
-    const r=4+s.rows.length+3;put(r,1,'说明');parseMarkdown(body).children.map(nodeText).filter(Boolean).forEach((line,k)=>put(r+k+1,1,line));
+    const r=4+s.rows.length+3;put(r,1,'说明');parseMarkdown(body).children.map(nodeText).filter(Boolean).forEach((line,k)=>{put(r+k+1,1,line);noteCells.add(sheet.getCell(r+k+1,1).address);});
    }
    sheet.eachRow(row=>row.eachCell(cell=>{
     if(cell.isMerged&&cell.master.address!==cell.address)return;
     if(cell.value===null||cell.value==='')return;
     const value=cells.get(cell.address),actual=cell.value;
     if(value===undefined)fail();
-    if(value instanceof Date?!(actual instanceof Date&&+actual===+value):typeof actual!==typeof value||actual!==value)fail();
+    if(value&&typeof value==='object'&&typeof value.formula==='string'){
+     if(!actual||actual.formula!==value.formula||typeof actual.result!=='number'||!Number.isFinite(actual.result))fail();
+    }else if(noteCells.has(cell.address)&&typeof value==='string'){
+     // Notes may receive line breaks for layout; every other character is exact.
+     if(typeof actual!=='string'||actual.replace(/\n/g,'')!==value.replace(/\n/g,''))fail();
+    }else if(value instanceof Date?!(actual instanceof Date&&+actual===+value):typeof actual!==typeof value||actual!==value)fail();
     cells.delete(cell.address);checkedCells++;
    }));if(cells.size)fail();
   }

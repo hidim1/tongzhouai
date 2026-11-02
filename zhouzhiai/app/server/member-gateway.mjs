@@ -6,6 +6,10 @@ import {MemberRegistry} from './member-registry.mjs';
 import {MemberPool} from './member-pool.mjs';
 import {memberRouteAllowed} from './member-policy.mjs';
 import {scrollbarTheme} from './scrollbar-theme.mjs';
+import {deploymentOrigins,deploymentRequestOrigin} from './deployment-origins.mjs';
+import {knowledgeTips} from './knowledge-tips.mjs';
+import {desktopKnowledgeTips} from './knowledge-push.mjs';
+import {knowledgeSummary} from './knowledge-status.mjs';
 
 const html=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const accountError=e=>typeof e?.message==='string'&&/^[\u3400-\u9fff\u3000-\u303f\uff00-\uffef0-9 ]+$/.test(e.message)?e.message:'操作未完成，请稍后重试或联系管理员';
@@ -19,7 +23,7 @@ export const memberPage=(activate=false,message='',success='')=>`<!doctype html>
 <main class="card"><img src="/member/brand.png" alt="同舟纵横"><h1>舟知</h1><p>${activate?'首次使用，请输入账号与对应激活码完成授权。':'登录你的独立工作区。'}</p><form method="POST" action="/member/${activate?'activate':'login'}"><label for="member-username">企业邮箱或用户名</label><input id="member-username" name="username" autocomplete="off" maxlength="64" placeholder="输入企业邮箱或原用户名" required>${activate?'':`<label for="member-password">密码</label><div class="password-input"><input id="member-password" name="password" type="password" autocomplete="off" maxlength="128" required><button id="show-password" type="button" aria-controls="member-password" aria-pressed="false" aria-label="显示密码">${passwordIcon}</button></div><div class="login-options"><label class="remember"><input id="remember-login" type="checkbox">记住账号密码</label><button type="button" class="password-link" id="open-password">修改密码</button></div>`}
 ${activate?'<label for="activation-code">激活码</label><div class="activation-input"><span aria-hidden="true">ZZ-</span><input id="activation-code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="80" aria-describedby="code-help" placeholder="粘贴激活码或输入字母和数字" required></div><p id="code-help" class="notice">ZZ- 已预填，分隔线自动补齐，无需手动输入；也可以直接粘贴完整激活码。</p>':''}
 <button type="submit">${activate?'激活':'登录'}</button></form><p class="error" role="alert">${html(message)}</p><p class="success" id="password-success" role="status">${html(success)}</p><a href="/member/${activate?'login':'activate'}">${activate?'已经激活，前往登录':'首次使用，激活安装版'}</a></main>${activate?'':passwordDialog}<script src="/member/login.js" defer></script>${activate?'<script src="/member/activation.js" defer></script>':'<script src="/member/password.js" defer></script>'}</html>`;
-export function installMemberGateway(app,{root,data,origin=process.env.TONGZHOU_PUBLIC_ORIGIN,registry,pool}={}){
+export function installMemberGateway(app,{root,data,origin=process.env.TONGZHOU_PUBLIC_ORIGIN,additionalOrigins=process.env.TONGZHOU_ADDITIONAL_ORIGINS||'',registry,pool}={}){
  if(process.env.ZHOUZHI_MEMBER_MODE==='1')return {close(){}};
  const file=process.env.ZHOUZHI_MEMBER_REGISTRY||path.join(data,'private/members.json');
  registry||=fs.existsSync(file)?new MemberRegistry(file):null;
@@ -30,11 +34,13 @@ export function installMemberGateway(app,{root,data,origin=process.env.TONGZHOU_
  const cookie=req=>String(req.get('cookie')||'').split(/;\s*/).find(v=>v.startsWith(cookieName+'='))?.slice(cookieName.length+1);
  const flags=`HttpOnly; SameSite=Strict; Path=/; ${origin?.startsWith('https:')?'Secure; ':''}`;
  const form=express.urlencoded({extended:false,limit:'2kb'});
+ const entryUrls=deploymentOrigins(origin,additionalOrigins);
  app.use(async(req,res,next)=>{
   const installation=req.get('X-Zhouzhi-Installation'),token=cookie(req),memberPath=req.path.startsWith('/member');
   if(!installation&&!token&&!memberPath)return next();
   res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'"});
-  if(!origin||req.get('host')!==new URL(origin).host||req.get('origin')&&req.get('origin')!==origin)return res.status(403).send('请求来源无效');
+  const requestOrigin=deploymentRequestOrigin(req,entryUrls);
+  if(!origin||!requestOrigin||req.get('origin')&&req.get('origin')!==requestOrigin)return res.status(403).send('请求来源无效');
   if(req.path==='/member/brand.png')return res.sendFile(path.join(root,'public/brand/crossflow-logo.png'));
   if(!registry)return res.status(503).type('html').send(memberPage(false,'账号服务尚未启用，请联系管理员'));
   if(!/^[a-f0-9]{64}$/.test(installation||''))return res.status(403).type('html').send(memberPage(false,'请从舟知安装版访问'));
@@ -42,7 +48,7 @@ export function installMemberGateway(app,{root,data,origin=process.env.TONGZHOU_
   if(req.path==='/member/login.js'&&req.method==='GET')return res.sendFile(path.join(root,'public/member/login.js'));
   if(req.path==='/member/password.js'&&req.method==='GET')return res.sendFile(path.join(root,'public/member/password.js'));
   if(req.path==='/member/password'&&req.method==='POST'){
-   if(req.get('origin')!==origin||req.get('X-Tongzhou-Client')!=='workspace')return res.status(403).json({error:'请求来源无效'});
+   if(req.get('origin')!==requestOrigin||req.get('X-Tongzhou-Client')!=='workspace')return res.status(403).json({error:'请求来源无效'});
    return form(req,res,error=>{if(error)return res.status(400).json({error:'输入格式不正确'});try{registry.changePassword(req.body.username,req.body.password,req.body.newPassword,req.body.confirmPassword,installation,req.ip);res.set('Set-Cookie',`${cookieName}=; ${flags}Max-Age=0`);return res.json({ok:true});}catch(e){return res.status(401).json({error:accountError(e)});}});
   }
   if(['/member','/member/login','/member/activate','/login'].includes(req.path)&&req.method==='GET'){
@@ -50,15 +56,17 @@ export function installMemberGateway(app,{root,data,origin=process.env.TONGZHOU_
    return res.type('html').send(memberPage(req.path==='/member/activate','',req.query.activated==='1'?'激活成功，请使用现有密码登录。':''));
   }
   if(['/member/login','/member/activate'].includes(req.path)&&req.method==='POST'){
-   if(req.get('origin')!==origin)return res.status(403).send('请求来源无效');
+   if(req.get('origin')!==requestOrigin)return res.status(403).send('请求来源无效');
    return form(req,res,error=>{if(error)return res.status(400).type('html').send(memberPage(req.path.endsWith('activate'),'输入格式不正确'));try{if(req.path.endsWith('activate')){registry.activate(req.body.username,req.body.code,installation,req.ip);return res.redirect(303,'/member/login?activated=1');}const session=registry.login(req.body.username,req.body.password,installation,req.ip);res.set('Set-Cookie',`${cookieName}=${session}; ${flags}Max-Age=43200`);return res.redirect(303,'/');}catch(e){return res.status(401).type('html').send(memberPage(req.path.endsWith('activate'),accountError(e)));}});
   }
-  if(['/logout','/member/logout'].includes(req.path)&&req.method==='POST'){if(req.get('origin')!==origin)return res.status(403).send('请求来源无效');registry.logout(token);res.set('Set-Cookie',`${cookieName}=; ${flags}Max-Age=0`);return res.redirect(303,'/member/login');}
+  if(['/logout','/member/logout'].includes(req.path)&&req.method==='POST'){if(req.get('origin')!==requestOrigin)return res.status(403).send('请求来源无效');registry.logout(token);res.set('Set-Cookie',`${cookieName}=; ${flags}Max-Age=0`);return res.redirect(303,'/member/login');}
   const user=registry.authenticate(token,installation);
   if(!user)return req.path.startsWith('/api/')?res.status(401).json({error:'请先登录舟知'}):res.redirect(303,'/member/login');
   // Fail closed. Member traffic never falls through into the legacy/admin workspace.
-  if(req.path.startsWith('/api/')&&!memberRouteAllowed(req))return res.status(403).json({error:'当前账号无权执行此操作'});
-  if(!['GET','HEAD'].includes(req.method)&&req.path.startsWith('/api/')&&(req.get('origin')!==origin||req.get('X-Tongzhou-Client')!=='workspace'))return res.status(403).json({error:'请求来源无效'});
+  if(req.path.startsWith('/api/')&&!memberRouteAllowed(req,user))return res.status(403).json({error:'当前账号无权执行此操作'});
+  if(!['GET','HEAD'].includes(req.method)&&req.path.startsWith('/api/')&&(req.get('origin')!==requestOrigin||req.get('X-Tongzhou-Client')!=='workspace'))return res.status(403).json({error:'请求来源无效'});
+  if(req.path==='/api/knowledge/tips'&&['GET','HEAD'].includes(req.method)){try{return res.json({tips:req.query.format==='2'?desktopKnowledgeTips(data):knowledgeTips(data)});}catch{return res.status(503).json({tips:[],error:'知识提示暂时无法读取'});}}
+  if(req.path==='/api/knowledge/status'&&['GET','HEAD'].includes(req.method))return res.json(knowledgeSummary(data));
   try{
    const port=await pool.get(user),headers={...req.headers,host:`127.0.0.1:${port}`};delete headers.cookie;delete headers.origin;delete headers['x-zhouzhi-installation'];delete headers['x-tongzhou-session'];delete headers['x-forwarded-for'];delete headers['x-forwarded-host'];delete headers['x-forwarded-proto'];
    const upstream=http.request({host:'127.0.0.1',port,path:req.url,method:req.method,headers},response=>{res.status(response.statusCode);for(const [key,value] of Object.entries(response.headers))if(value!==undefined&&!['set-cookie','connection','transfer-encoding','content-security-policy','cache-control'].includes(key))res.setHeader(key,value);response.pipe(res);});

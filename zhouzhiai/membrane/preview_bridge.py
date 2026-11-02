@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 payload = json.load(sys.stdin)
-if payload['action'] in ('image', 'image-check', 'presentation-image'):
+if payload['action'] in ('image', 'image-check', 'presentation-image', 'assistant-image'):
     # Credentials remain server-side. No source .env is modified or copied to the frontend.
     from concept_images import ImageJobs, load_config, build_prompt
     config = load_config()
@@ -27,6 +27,10 @@ if payload['action'] in ('image', 'image-check', 'presentation-image'):
             sys.exit(0)
         except Exception as error:
             raise ValueError('生图连接检查失败：'+type(error).__name__) from None
+    if payload['action'] == 'assistant-image':
+        from assistant_images import generate_assistant_image
+        print(json.dumps(generate_assistant_image(payload, config), ensure_ascii=False))
+        sys.exit(0)
     jobs = ImageJobs(root=Path(payload['target']).parent, config=config)
     if not jobs.configured:
         raise ValueError('没有配置生图服务密钥')

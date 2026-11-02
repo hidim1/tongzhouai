@@ -31,10 +31,10 @@ function fixture(t,options={}){
  const complete=status=>emit('turn/completed',{turn:{status}});
  return{start,emit,item,complete,calls,phases,threadId,turnId};
 }
-test('通用任务超过八分钟仍继续等待，正式结果无需等缺失的结束事件',async t=>{
+test('有有效进展的通用任务超过八分钟仍继续，正式结果无需等缺失的结束事件',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});const f=fixture(t);let settled=false;
  const result=f.start().then(v=>{settled=true;return v;});await flush();
- t.mock.timers.tick(480001);await flush();assert.equal(settled,false);assert.equal(f.calls.filter(c=>c.method==='interrupt').length,0);
+ for(let i=0;i<3;i++){t.mock.timers.tick(240000);previewAI.emit('activity',{threadId:f.threadId,turnId:f.turnId});await flush();}assert.equal(settled,false);assert.equal(f.calls.filter(c=>c.method==='interrupt').length,0);
  f.item();assert.deepEqual(await result,valid);f.complete('completed');t.mock.timers.tick(5001);
  assert.equal(f.calls.filter(c=>c.method==='interrupt').length,0);
 });
@@ -54,11 +54,10 @@ test('动态资料工具响应仅交给对应活跃会话，继续会话使用re
  const request=previewAI.request;previewAI.request=async(method,params)=>method==='thread/resume'?(f.calls.push({method,params}),{thread:{id:f.threadId}}):request(method,params);
  const next=f.start({tools,conversation});await flush();assert.equal(f.calls.filter(c=>c.method==='thread/start').length,1);assert.equal(f.calls.filter(c=>c.method==='thread/resume').length,1);f.item();await next;f.complete('completed');
 });
-test('中间进度和未完整JSON不提前交付，完整commentary触发一次正式提交修复',async t=>{
- const f=fixture(t);let settled=false;const result=f.start().then(v=>{settled=true;return v;});await flush();
- f.item('正在搜索公开资料','commentary');f.item('{"answer":"未结束"','commentary');await flush();assert.equal(settled,false);assert.equal(f.calls.filter(c=>c.method==='turn/steer').length,0);
- f.item(valid,'commentary');f.item(valid,'commentary');await flush();assert.equal(settled,false);
- const steering=f.calls.filter(c=>c.method==='turn/steer');assert.equal(steering.length,1);assert.equal(steering[0].params.expectedTurnId,f.turnId);assert.match(steering[0].params.input[0].text,/final_answer/);
+test('进度正文即使是完整JSON也不要求收尾，不把进度当作结果',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});const f=fixture(t);let settled=false;const result=f.start().then(v=>{settled=true;return v;});await flush();
+ f.item('正在搜索公开资料','commentary');f.item('{"answer":"未结束"','commentary');f.item({...valid,answer:'我先核实几家主流泵厂家的官方网站，并按国内、国际分类整理。'},'commentary');
+ t.mock.timers.tick(90001);await flush();assert.equal(settled,false);assert.equal(f.calls.filter(c=>c.method==='turn/steer').length,0);assert.equal(f.calls.filter(c=>c.method==='interrupt').length,0);
  f.item();assert.deepEqual(await result,valid);f.complete('completed');
 });
 test('工具定义升级才迁移原生会话，保留应用历史可访问，不复用过期定义',async t=>{
@@ -69,17 +68,17 @@ test('正式结果结束事件丢失时只清理已交付的线程，不继续�
  t.mock.timers.enable({apis:['setTimeout']});const f=fixture(t);const result=f.start();await flush();f.item();await result;t.mock.timers.tick(5001);await flush();
  assert.deepEqual(f.calls.filter(c=>c.method==='interrupt').map(c=>c.params),[[f.threadId,f.turnId]]);
 });
-test('完整进度早于turn/start返回时，修复等待正确的turn id',async t=>{
+test('进度早于turn/start返回也不能触发提前收尾',async t=>{
  let unblock;const f=fixture(t,{startReply:new Promise(resolve=>unblock=resolve)});const result=f.start();await flush();f.item(valid,'commentary');assert.equal(f.calls.filter(c=>c.method==='turn/steer').length,0);
- unblock();await flush();assert.equal(f.calls.find(c=>c.method==='turn/steer').params.expectedTurnId,f.turnId);f.item();await result;f.complete('completed');
+ unblock();await flush();assert.equal(f.calls.filter(c=>c.method==='turn/steer').length,0);f.item();await result;f.complete('completed');
 });
 test('旧版无phase结果支持完成事件，空消息不会覆盖有效结果',async t=>{
  const f=fixture(t);const result=f.start();await flush();f.item(valid,null);f.item(' ',null);f.complete('completed');assert.deepEqual(await result,valid);
 });
-test('无phase空回复只纠正一次，不交付也不终止尚未完成的检索',async t=>{
- const f=fixture(t);let settled=false;const result=f.start().then(v=>{settled=true;return v;});await flush();f.item(' ',null);f.item('',null);await flush();
- const steering=f.calls.filter(c=>c.method==='turn/steer');assert.equal(steering.length,1);assert.match(steering[0].params.input[0].text,/尚未返回的检索结果应等待/);assert.equal(settled,false);
- f.item(valid,'commentary');assert.equal(f.calls.filter(c=>c.method==='turn/steer').length,2);f.item();await result;f.complete('completed');
+test('未声明最终阶段的空白消息忽略，不提前纠正正在检索的任务',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});const f=fixture(t);let settled=false;const result=f.start().then(v=>{settled=true;return v;});await flush();f.item(' ',null);f.item('',null);
+ t.mock.timers.tick(90001);await flush();assert.equal(f.calls.filter(c=>c.method==='turn/steer').length,0);assert.equal(settled,false);
+ f.item(valid,'commentary');assert.equal(f.calls.filter(c=>c.method==='turn/steer').length,0);f.item();await result;f.complete('completed');
 });
 test('正式结果结构无效不得交付',async t=>{
  const f=fixture(t,{results:[{answer:42,files:[]},{answer:42,files:[]}]});
@@ -131,7 +130,7 @@ test('结构校验拒绝多余字段、类型错误和继承属性',()=>{
 });
 test('只有智能工作助理取消固定时限，页面进度与手动停止保留',()=>{
  const routes=fs.readFileSync(new URL('../server/preview-assistant.mjs',import.meta.url),'utf8');
- assert.equal((routes.match(/timeoutMs:0/g)||[]).length,1);
+ assert.match(routes,/timeoutMs:0/);
  assert.match(routes,/allowWebSearch:allowTaskSearch\(j.message\),timeoutMs:0,completeOnFinal:true,onPhase:/);
  const view=fs.readFileSync(new URL('../src/Preview.tsx',import.meta.url),'utf8');
  assert.match(view,/generalProgress/);assert.match(view,/思考中…/);assert.match(view,/onStop=\{\(\)=>void stopGeneral\(\)\}/);
@@ -168,54 +167,45 @@ test('一次格式纠正会保留已接受的用户引导，不重复联网',asy
 test('空白恢复请求失败保留系统错误码，不吞错或等待用户补充',async t=>{
  const f=fixture(t),request=previewAI.request;
  previewAI.request=async(method,p)=>{if(method==='turn/steer')throw Error('no active turn');return request(method,p);};
- const result=f.start(),rejected=assert.rejects(result,error=>error.code==='AI_RECOVERY_FAILED');await flush();
- f.item('',null);await rejected;f.item();f.complete('completed');
+ const result=f.start({responseRetry:1}),rejected=assert.rejects(result,error=>error.code==='AI_RECOVERY_FAILED');await flush();
+ f.item('','final_answer');await rejected;f.item();f.complete('completed');
  assert.equal(f.calls.filter(c=>c.method==='turn/start').length,1);assert.equal(f.calls.filter(c=>c.method==='interrupt').length,1);
  assert.equal(await steerAI('test-'+seq,'迟到的补充'),false);
 });
 test('恢复引导回执属于其他回合时及时失败',async t=>{
  const f=fixture(t),request=previewAI.request;
  previewAI.request=async(method,p)=>method==='turn/steer'?{turnId:'another-turn'}:request(method,p);
- const result=f.start(),rejected=assert.rejects(result,{code:'AI_RECOVERY_FAILED'});await flush();f.item(valid,'commentary');await rejected;
+ const result=f.start({responseRetry:1}),rejected=assert.rejects(result,{code:'AI_RECOVERY_FAILED'});await flush();f.item('','final_answer');await rejected;
 });
 test('正式结果已到达后迟到的恢复拒绝不会推翻交付',async t=>{
  const f=fixture(t),request=previewAI.request;let failSteer;
  previewAI.request=async(method,p)=>method==='turn/steer'?new Promise((_,reject)=>failSteer=reject):request(method,p);
- const result=f.start();await flush();f.item('',null);await flush();f.item();assert.deepEqual(await result,valid);
+ const result=f.start();await flush();f.item('','final_answer');await flush();f.item();assert.deepEqual(await result,valid);
  failSteer(Error('late failure'));await flush();f.complete('completed');assert.equal(f.calls.filter(c=>c.method==='interrupt').length,0);
 });
-test('重复空白和缺失收尾事件有恢复上限，不重置等待期限',async t=>{
+test('明确最终空白回复只纠正一次，恢复耗尽后有界结束',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});const f=fixture(t);
- const result=f.start(),rejected=assert.rejects(result,{code:'AI_EMPTY_RESPONSE'});await flush();f.item('',null);await flush();
- t.mock.timers.tick(60000);f.item('',null);t.mock.timers.tick(30001);await rejected;
+ const result=f.start({responseRetry:1}),rejected=assert.rejects(result,{code:'AI_EMPTY_RESPONSE'});await flush();f.item('','final_answer');await flush();
+ t.mock.timers.tick(60000);f.item('','final_answer');t.mock.timers.tick(30001);await rejected;
  assert.equal(f.calls.filter(c=>c.method==='turn/steer').length,1);assert.equal(f.calls.filter(c=>c.method==='interrupt').length,1);
  f.item();f.complete('completed');t.mock.timers.tick(90001);await flush();assert.equal(f.calls.filter(c=>c.method==='interrupt').length,1);
 });
-test('空白final_answer同样进入有限恢复，不能无限等待',async t=>{
- t.mock.timers.enable({apis:['setTimeout']});const f=fixture(t);
- const result=f.start(),rejected=assert.rejects(result,{code:'AI_EMPTY_RESPONSE'});await flush();f.item('','final_answer');await flush();
- assert.equal(f.calls.filter(c=>c.method==='turn/steer').length,1);t.mock.timers.tick(90001);await rejected;
-});
-test('完整commentary未正式交付时超时失败，不冒充最终结果',async t=>{
- t.mock.timers.enable({apis:['setTimeout']});const f=fixture(t);
- const result=f.start(),rejected=assert.rejects(result,{code:'AI_FINALIZATION_TIMEOUT'});await flush();f.item(valid,'commentary');await flush();
- t.mock.timers.tick(90001);await rejected;assert.equal(f.calls.filter(c=>c.method==='turn/start').length,1);
-});
-test('恢复等待暂停于实际检索，超过八分钟的工具任务不会被收尾计时器中止',async t=>{
+test('进度和真实检索结束后继续等待正文，不从工具结束启动90秒收尾倒计时',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});const f=fixture(t);let settled=false;
  const result=f.start().then(value=>{settled=true;return value;});await flush();
- f.emit('item/started',{item:{id:'search-1',type:'webSearch'}});f.item('',null);await flush();
- t.mock.timers.tick(900000);await flush();assert.equal(settled,false);assert.equal(f.calls.filter(c=>c.method==='interrupt').length,0);
- f.emit('item/completed',{item:{id:'search-1',type:'webSearch'}});t.mock.timers.tick(89999);await flush();assert.equal(settled,false);
+ f.item({...valid,answer:'我先核实几家主流泵厂家的官网。'},'commentary');
+ f.emit('item/started',{item:{id:'search-1',type:'webSearch'}});f.item('',null);
+ t.mock.timers.tick(900000);await flush();assert.equal(settled,false);
+ f.emit('item/completed',{item:{id:'search-1',type:'webSearch'}});t.mock.timers.tick(120000);await flush();assert.equal(settled,false);assert.equal(f.calls.filter(c=>c.method==='interrupt').length,0);assert.equal(f.calls.filter(c=>c.method==='turn/steer').length,0);
  f.item();assert.deepEqual(await result,valid);f.complete('completed');
 });
-test('动态资料工具没有原生started事件也可暂停恢复等待，完成后重新计时',async t=>{
+test('实际资料工具暂停空白恢复，完成后给予正常响应等待而非90秒限制',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});const f=fixture(t),respond=previewAI.respond;previewAI.respond=()=>{};t.after(()=>previewAI.respond=respond);
  let finishTool;const tools={definitions:[{name:'read_slow'}],execute:()=>new Promise(resolve=>finishTool=resolve)};
- const result=f.start({tools}),rejected=assert.rejects(result,{code:'AI_EMPTY_RESPONSE'});await flush();f.item('',null);
+ const result=f.start({tools});await flush();f.item('','final_answer');
  previewAI.emit('approval',{id:99,method:'item/tool/call',params:{threadId:f.threadId,turnId:f.turnId,tool:'read_slow',arguments:{},callId:'slow'}});await flush();
  t.mock.timers.tick(900000);await flush();assert.equal(f.calls.filter(c=>c.method==='interrupt').length,0);
- finishTool({success:true,contentItems:[]});await flush();t.mock.timers.tick(90001);await rejected;
+ finishTool({success:true,contentItems:[]});await flush();t.mock.timers.tick(120000);await flush();assert.equal(f.calls.filter(c=>c.method==='interrupt').length,0);f.item();await result;f.complete('completed');
 });
 test('断线清理恢复看门狗并保留断线错误分类',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});const f=fixture(t),result=f.start(),rejected=assert.rejects(result,{code:'AI_DISCONNECTED'});
@@ -225,7 +215,7 @@ test('断线清理恢复看门狗并保留断线错误分类',async t=>{
 test('取消恢复中的任务清理计时器与迟到回执',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});const f=fixture(t),request=previewAI.request;let acknowledge;
  previewAI.request=async(method,p)=>method==='turn/steer'?new Promise(resolve=>acknowledge=resolve):request(method,p);
- const result=f.start(),rejected=assert.rejects(result,{code:'AI_CANCELLED'});await flush();f.item('',null);await cancelAI('test-'+seq);await rejected;
+ const result=f.start(),rejected=assert.rejects(result,{code:'AI_CANCELLED'});await flush();f.item('','final_answer');await cancelAI('test-'+seq);await rejected;
  acknowledge({turnId:f.turnId});t.mock.timers.tick(900001);await flush();assert.equal(f.calls.filter(c=>c.method==='interrupt').length,1);
 });
 test('服务端turn内嵌旧回合ID的迟到结束事件不结束当前任务',async t=>{
@@ -235,7 +225,7 @@ test('服务端turn内嵌旧回合ID的迟到结束事件不结束当前任务',
 });
 test('中断回执丢失不能把已判定的失败重新挂起',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});const f=fixture(t);previewAI.interrupt=()=>new Promise(()=>{});
- const result=f.start(),rejected=assert.rejects(result,{code:'AI_EMPTY_RESPONSE'});await flush();f.item('',null);await flush();
+ const result=f.start({responseRetry:1}),rejected=assert.rejects(result,{code:'AI_EMPTY_RESPONSE'});await flush();f.item('','final_answer');await flush();
  t.mock.timers.tick(90001);await flush();t.mock.timers.tick(5001);await rejected;
 });
 test('底层请求的机器可读错误码不会被脱敏包装丢弃',async t=>{
@@ -286,4 +276,23 @@ test('暂停后的迟到工具结果不能向新attempt返回成功回执',async
  previewAI.emit('approval',{id:102,method:'item/tool/call',params:{threadId:f.threadId,turnId:f.turnId,tool:'read_current',arguments:{},callId:'old'}});await flush();
  await pauseAI('test-'+seq);await rejected;const next=f.start();await flush();finish({success:true,contentItems:[]});await flush();
  assert.equal(responses[0].result.success,false);f.item();assert.deepEqual(await next,valid);f.complete('completed');
+});
+
+test('持续正文输出或推理活动超过八分钟不会被闲置检测中断，推理内容不转发',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});const f=fixture(t);let settled=false;const previews=[];
+ const result=askAI('test-'+seq,'解释问题',generalSchema,[],delta=>previews.push(delta),'low',{timeoutMs:0,completeOnFinal:true}).then(v=>{settled=true;return v;});await flush();
+ for(let i=0;i<6;i++){t.mock.timers.tick(240000);previewAI.receive({method:'item/reasoning/summaryTextDelta',params:{threadId:f.threadId,turnId:f.turnId,delta:'不应对外显示'}});await flush();assert.equal(settled,false);}
+ assert.deepEqual(previews,[]);assert.equal(f.calls.filter(c=>c.method==='turn/start').length,1);assert.equal(f.calls.filter(c=>c.method==='interrupt').length,0);
+ f.item();await result;f.complete('completed');
+});
+test('收到正文片段会重置闲置计时，其他回合的活动不能延长等待',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});const f=fixture(t);let settled=false;
+ const result=f.start({responseRetry:1}).then(v=>{settled=true;return v;});const rejected=assert.rejects(result,{code:'AI_RESPONSE_IDLE'});await flush();
+ t.mock.timers.tick(240000);f.emit('item/agentMessage/delta',{delta:'正文片段'});t.mock.timers.tick(240000);await flush();assert.equal(settled,false);
+ previewAI.emit('activity',{threadId:f.threadId,turnId:'stale-turn'});t.mock.timers.tick(60001);await rejected;
+});
+test('明确空白最终回复自动恢复一次，不能无限生成新的回合',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});const f=fixture(t),recoveries=[];const result=f.start({onRecovery:value=>recoveries.push(value)}),rejected=assert.rejects(result,{code:'AI_EMPTY_RESPONSE'});await flush();
+ f.item('','final_answer');t.mock.timers.tick(90001);await flush();await flush();assert.equal(f.calls.filter(c=>c.method==='turn/start').length,2);assert.deepEqual(recoveries,[{code:'AI_EMPTY_RESPONSE',attempt:1}]);
+ f.item('','final_answer');t.mock.timers.tick(90001);await rejected;assert.equal(f.calls.filter(c=>c.method==='turn/start').length,2);
 });

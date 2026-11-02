@@ -3,6 +3,7 @@ import { createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { isIP } from "node:net";
 import {scrollbarTheme} from './scrollbar-theme.mjs';
+import {deploymentOrigins,deploymentRequestOrigin} from './deployment-origins.mjs';
 const derive = promisify(scrypt);
 const same = (a, b) => a.length === b.length && timingSafeEqual(a, b);
 const lifetime = 12 * 60 * 60;
@@ -18,6 +19,7 @@ export async function hashPassword(password) {
 // No public origin means the original local-only/desktop boundary stays intact.
 export function createAccessGuard({
   origin = process.env.TONGZHOU_PUBLIC_ORIGIN,
+  additionalOrigins = process.env.TONGZHOU_ADDITIONAL_ORIGINS || '',
   passwordHash = process.env.TONGZHOU_PASSWORD_HASH,
   sessionSecret = process.env.TONGZHOU_AUTH_SECRET,
   username = process.env.TONGZHOU_WORKSPACE_USERNAME || "",
@@ -27,6 +29,7 @@ export function createAccessGuard({
   now = Date.now,
 } = {}) {
   let publicUrl;
+  const entryUrls=deploymentOrigins(origin,additionalOrigins);
   let httpTest = false;
   const allowedIPs = new Set(
     httpTestAllowedIPs
@@ -88,10 +91,10 @@ export function createAccessGuard({
     )
       return res.status(403).send("来源 IP 不在内测白名单中");
     const host = req.get("host") || "";
-    const expectedOrigin = publicUrl ? origin : `http://${host}`;
+    const expectedOrigin = publicUrl ? deploymentRequestOrigin(req,entryUrls) : `http://${host}`;
     if (
       publicUrl
-        ? host !== publicUrl.host
+        ? !expectedOrigin
         : !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)
     )
       return res.status(403).send("Invalid host");
@@ -109,7 +112,7 @@ export function createAccessGuard({
     if (req.path === "/login" && req.method === "GET")
       return valid ? res.redirect(303, "/") : res.type("html").send(page());
     if (req.path === "/login" && req.method === "POST") {
-      if (req.get("origin") !== origin)
+      if (req.get("origin") !== expectedOrigin)
         return res.status(403).send("Invalid origin");
       return form(req, res, async (error) => {
         if (error)
@@ -161,7 +164,7 @@ export function createAccessGuard({
       });
     }
     if (req.path === "/logout" && req.method === "POST") {
-      if (req.get("origin") !== origin)
+      if (req.get("origin") !== expectedOrigin)
         return res.status(403).send("Invalid origin");
       res.set("Set-Cookie", `${cookieName}=; ${cookieFlags}; Max-Age=0`);
       return res.redirect(303, "/login");

@@ -18,5 +18,7 @@ test('同一操作位置切换发送、补充和停止；请求忙碌时停止�
   p=render({running:true,hasText:false,busy:true});assert.equal(p('.zh-send').attr('aria-label'),'停止回答');assert.equal(p('.zh-send').attr('disabled'),undefined);
   p=render({running:true,hasText:false,stopping:true});assert.equal(p('.zh-send').attr('aria-label'),'正在停止');assert.notEqual(p('.zh-send').attr('disabled'),undefined);
   p=render({running:false,hasText:false});assert.notEqual(p('.zh-send').attr('disabled'),undefined);
+  p=render({running:true,hasText:true,queueByDefault:true});assert.equal(p('.zh-send').attr('aria-label'),'排队发送');
+  const {AssistantMode}=await vite.ssrLoadModule('/src/AssistantMode.tsx');const modes=load(renderToStaticMarkup(React.createElement(AssistantMode,{value:'chat',onChange(){}})));assert.equal(modes('button').length,2);assert.equal(modes('button[aria-pressed="true"]').text(),'对话');assert.equal(modes('[role="group"]').attr('aria-label'),'对话或工作模式');
  }finally{await vite.close();fs.rmSync(cacheDir,{recursive:true,force:true});}
 });

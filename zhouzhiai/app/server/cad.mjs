@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import {cadConfigured,convertCad} from "./autocad/client.mjs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { execFile } from "node:child_process";
@@ -38,8 +39,9 @@ const multiply = (m, n) => [
 ];
 export async function renderCad(source, out) {
   fs.mkdirSync(out, { recursive: true });
-  let dxf = source;
-  if (path.extname(source).toLowerCase() === ".dwg") {
+  let dxf = source,nativeInspection;
+  if(cadConfigured()){dxf=path.join(out,"process.dxf");nativeInspection=await convertCad(source,dxf);}
+  else if (path.extname(source).toLowerCase() === ".dwg") {
     dxf = path.join(out, "process.dxf");
     const r = await exec(dwgBinary(), ["-y", "-o", dxf, source], {
       timeout: 90000,
@@ -265,7 +267,7 @@ export async function renderCad(source, out) {
   return {
     preview,
     text,
-    stats: { entities: count, textItems: texts.length },
-    note: `LibreDWG → DXF → 二维 PNG 预览。文字排版近似，亮色已适配白底。图元计数不是设备数量。${[...warnings].length ? " " + [...warnings].join("；") + "。" : ""}需核对原图，不构成完整算量。`,
+    stats: { entities: count, textItems: texts.length,...(nativeInspection?{drawingEntities:nativeInspection.stats.entities,layers:nativeInspection.stats.layers}: {}) },
+    note: `${nativeInspection?"本机图纸解析 → DXF":"LibreDWG → DXF"} → 二维 PNG 预览。文字排版近似，亮色已适配白底。图元计数不是设备数量。${[...warnings].length ? " " + [...warnings].join("；") + "。" : ""}需核对原图，不构成完整算量。`,
   };
 }

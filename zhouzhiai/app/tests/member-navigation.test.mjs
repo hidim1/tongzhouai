@@ -1,11 +1,11 @@
 import test from 'node:test';import assert from 'node:assert/strict';import{createRequire}from'node:module';import{EventEmitter}from'node:events';import fs from'node:fs';
 const require=createRequire(import.meta.url),{webURL,isAppURL,installNavigation}=require('../member-client/navigation.cjs');
 const origin='http://36.140.247.61:18082',flush=()=>new Promise(r=>setImmediate(r));
-function fixture({answer=0,fail=false,wait}={}){
+function fixture({answer=0,fail=false,wait,originArgument=origin}={}){
  const contents=new EventEmitter(),calls={open:[],dialogs:[],load:[],download:[]};let source=origin+'/';
  Object.assign(contents,{isDestroyed:()=>false,getURL:()=>source,setWindowOpenHandler:fn=>contents.popup=fn,loadURL:async url=>calls.load.push(url),downloadURL:url=>calls.download.push(url)});
  const dialog={showMessageBox:async(_window,options)=>{calls.dialogs.push(options);if(wait)await wait;return{response:answer};}},shell={openExternal:async(...args)=>{calls.open.push(args);if(fail)throw Error('test-only failure');}};
- installNavigation({window:{webContents:contents},origin,shell,dialog});
+ installNavigation({window:{webContents:contents},origin:originArgument,shell,dialog});
  const navigate=(url,{redirect=false,modern=false}={})=>{let prevented=false;const event={preventDefault(){prevented=true;},...(modern?{url}:{})};contents.emit(redirect?'will-redirect':'will-navigate',event,modern?undefined:url);return prevented;};
  return{contents,calls,navigate,setSource:value=>source=value};
 }
@@ -34,9 +34,17 @@ test('防止重复确认弹窗，打开失败有中文提示且不会跳离客�
  let release;const waiting=new Promise(r=>release=r),f=fixture({wait:waiting});f.contents.popup({url:'https://example.com/a'});f.contents.popup({url:'https://example.com/b'});assert.equal(f.calls.dialogs.length,1);release();await flush();assert.equal(f.calls.open.length,1);
  const failed=fixture({fail:true});failed.contents.popup({url:'https://example.com'});await flush();assert.equal(failed.calls.dialogs.length,2);assert.match(failed.calls.dialogs[1].message,/无法打开此链接/);assert.equal(failed.calls.load.length,0);
 });
+test('公网回退内网后，成果仍在当前认证会话下载，旧入口重定向不能跳转客户端',async()=>{
+ let selected='http://183.251.86.5:18443';const f=fixture({originArgument:()=>selected});f.setSource(selected+'/');
+ f.contents.popup({url:selected+'/api/preview/outputs/report'});selected='http://192.168.10.164:18443';f.setSource(selected+'/');
+ f.contents.popup({url:selected+'/api/preview/outputs/report'});await flush();assert.equal(f.calls.download.length,2);assert.ok(f.calls.download[1].startsWith(selected));
+ assert.equal(f.navigate('http://183.251.86.5:18443/redirect',{redirect:true}),true);assert.equal(f.calls.open.length,0);
+});
 test('安装包及重打包脚本包含导航模块，保留隔离、同源网络限制与安装身份',()=>{
  const read=f=>fs.readFileSync(new URL('../'+f,import.meta.url),'utf8');
- for(const file of ['member-client/builder.yml','scripts/build-member-logo.mjs','scripts/verify-member-client-logo.mjs'])assert.match(read(file),/navigation\.cjs/);
+ assert.match(read('member-client/builder.yml'),/navigation\.cjs/);
+ for(const file of ['scripts/build-member-logo.mjs','scripts/verify-member-client-logo.mjs'])assert.match(read(file),/files\.cjs/);
+ assert.match(read('member-client/files.cjs'),/navigation\.cjs/);
  assert.match(read('scripts/build-member-logo.mjs'),/--base-unpacked/);assert.match(read('scripts/build-member-logo.mjs'),/NSISDIR:process\.env\.NSISDIR/);
- const main=read('member-client/main.cjs');assert.match(main,/installNavigation\(\{window,origin,shell,dialog\}\)/);assert.match(main,/nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true/);assert.match(main,/onBeforeSendHeaders\(\{urls:\[origin\+'\/\*'\]\}/);assert.match(main,/callback\(\{cancel:!allowed\}\)/);assert.match(main,/installation\.enc/);assert.match(main,/persist:zhouzhi-member/);
+ const main=read('member-client/main.cjs');assert.match(main,/installNavigation\(\{window,origin:\(\)=>origin,shell,dialog\}\)/);assert.match(main,/nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true/);assert.match(main,/onBeforeSendHeaders/);assert.match(main,/new URL\(details\.url\)\.origin===origin/);assert.match(main,/callback\(\{cancel:!allowed\}\)/);assert.match(read('member-client/installation.cjs'),/installation\.enc/);assert.match(main,/persist:zhouzhi-member/);
 });

@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "skills": [
+    {
+      "name": "zhouzhi-documents",
+      "title": "文档制作",
+      "description": "制作明确要求的Word或Markdown文件，按用途组织内容和版式；只在对话里写正文时不触发。",
+      "version": 1,
+      "kind": "documents",
+      "checks": [
+        "内容覆盖本轮要求，不编造输入",
+        "只交付已授权格式",
+        "实体文件通过内容与版式检查"
+      ],
+      "resources": {
+        "SKILL.md": "ae48827021f4887d1b3400e4c5c021992db399744640a359df2b63f1f71a7328",
+        "references/editing.md": "046e1562b613e3e9ed2ccdd27a0f4534825fe5744eac98cb888a78acb0ec1b9d"
+      }
+    },
+    {
+      "name": "zhouzhi-spreadsheets",
+      "title": "表格分析与制作",
+      "description": "读取Excel、汇总、对账或制作工作簿；数值统计用真实计算工具并保留单位与口径。",
+      "version": 3,
+      "kind": "spreadsheets",
+      "checks": [
+        "数据范围、单位及重复口径明确",
+        "关键数字有计算或表格处理回执",
+        "文件及公式经过真实检查"
+      ],
+      "resources": {
+        "SKILL.md": "9fee9c41710bd34256403d44df35a31b78c9a2905077b7d88267f62328d8956f",
+        "references/workbook.md": "f1836c16eddbd4232e5982ba09347c557d11c22903081d4bb80e1aee956fa590"
+      }
+    },
+    {
+      "name": "zhouzhi-presentations",
+      "title": "演示文稿",
+      "description": "制作或修改明确要求的PPT，按主题与读者规划视觉结构，并复核实际页面。",
+      "version": 1,
+      "kind": "presentations",
+      "checks": [
+        "页数与原文要求一致",
+        "主题、文字层级与图文关系合理",
+        "真实页面通过排版和内容检查"
+      ],
+      "resources": {
+        "SKILL.md": "057316c2d39b4532448b7b79e59946047d1fa7bdf49e2edcfa881ed661c09157",
+        "references/layout.md": "d21078d8519261748d3b4e1d7f4ddaa1129863c66fc1d5151b2c0d58790e1a09"
+      }
+    },
+    {
+      "name": "zhouzhi-research",
+      "title": "公开资料研究",
+      "description": "需要公开资料、最新信息、事实核验或多来源比较时使用；禁止联网时不加载。",
+      "version": 1,
+      "kind": "research",
+      "checks": [
+        "主体与时间范围对应",
+        "重要结论有已读取的正文依据",
+        "未知、矛盾与证据限制已解释"
+      ],
+      "resources": {
+        "SKILL.md": "afb986ca5b09956bae9c6f58dfc4e85e692bd0d0dd585937858888de37a84d9a",
+        "references/evidence.md": "486c983942f84b71424934c6e22d5ed2261479bf3729c2cb14cc7a75736e204b"
+      }
+    },
+    {
+      "name": "zhouzhi-images",
+      "title": "图片创作与修改",
+      "description": "工作模式下实际生成或修改静态图片，按需要使用获准参考图和正式品牌形象；不用于视频。",
+      "version": 1,
+      "kind": "images",
+      "checks": [
+        "存在真实可预览的图片成果",
+        "修改原件保持来源与版本关系",
+        "需要舟知形象时使用正式参考图"
+      ],
+      "resources": {
+        "SKILL.md": "8651a54898d591345456663c1e7f0ab428ff68a495f7081777830d6886183ca4",
+        "references/iterations.md": "f9906823287ba82d52a2c8be5b204586cd47ff236845124f7f7a5f626d922e31"
+      }
+    },
+    {
+      "name": "zhouzhi-source-review",
+      "title": "资料读取与识别",
+      "description": "工作模式下读取附件、扫描件、PDF及原生表格结构，按任务需要覆盖相关范围。",
+      "version": 1,
+      "kind": "sources",
+      "checks": [
+        "读取范围与用户要求匹配",
+        "扫描或识别疑点保留并说明",
+        "分析与原始资料能对应"
+      ],
+      "resources": {
+        "SKILL.md": "3c175c7e260215c8e6f96c4a8222bbc30bea1b6c5e5edcce19c9d53dd35c3bf4"
+      }
+    },
+    {
+      "name": "zhouzhi-template-edit",
+      "title": "原件修改与版本保留",
+      "description": "用户明确要求修改既有文档或表格时使用，保留原件、格式、未修改对象及版本关系。",
+      "version": 1,
+      "kind": "editing",
+      "checks": [
+        "原件和修改范围已确定",
+        "成功修改有真实工具回执",
+        "另存并保留原件及版本关系"
+      ],
+      "resources": {
+        "SKILL.md": "730e5aac42601a74040e04b1280c56b39e6ac3eb6b5b34e403db75bed6b93086"
+      }
+    }
+  ]
+}

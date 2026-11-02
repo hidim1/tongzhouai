@@ -16,7 +16,7 @@ export function repairDecision(checkpoint,verdict,draft){
 export function taskFailure(code,message,details={}){return Object.assign(new Error(message),details,{code});}
 export function recoveryInfo(error){
  const message=String(error?.message||''),code=typeof error?.code==='string'?error.code:'TASK_EXECUTION_FAILED';
- const kinds={TASK_NEEDS_INPUT:'needs_input',TASK_CANCELLED:'cancelled',TASK_UNAUTHORIZED:'authorization',TASK_UNSUPPORTED:'unsupported',TASK_INVALID_INPUT:'unsupported',TASK_REPAIR_EXHAUSTED:'recoverable',TASK_NO_PROGRESS:'recoverable',AI_RECOVERY_FAILED:'recoverable',AI_EMPTY_RESPONSE:'recoverable',AI_FINALIZATION_TIMEOUT:'recoverable'};
+ const kinds={TASK_NEEDS_INPUT:'needs_input',TASK_CANCELLED:'cancelled',TASK_UNAUTHORIZED:'authorization',TASK_UNSUPPORTED:'unsupported',TASK_INVALID_INPUT:'unsupported',TASK_REPAIR_EXHAUSTED:'recoverable',TASK_NO_PROGRESS:'recoverable',AI_RECOVERY_FAILED:'recoverable',AI_EMPTY_RESPONSE:'recoverable',AI_FINALIZATION_TIMEOUT:'recoverable',AI_RESPONSE_IDLE:'recoverable'};
  if(kinds[code])return{kind:kinds[code],canResume:kinds[code]==='recoverable',code};
  // Compatibility for older tools without typed failures. Known runtime errors
  // above take precedence over wording and must never masquerade as user input.

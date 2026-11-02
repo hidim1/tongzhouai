@@ -1,0 +1,191 @@
+"""Local, non-executing extraction of supplier originals. No network/AI calls."""
+import argparse
+import json
+import os
+import re
+import struct
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+from pathlib import Path, PurePosixPath
+from zipfile import ZipFile
+
+
+def unit(ordinal, kind, label, text, structured=None):
+    return {'ordinal': ordinal, 'kind': kind, 'label': label, 'text': text,
+            'status': 'text' if len(text.strip()) >= 12 else 'needs_ocr',
+            'structured': structured or {}}
+
+
+def result(units, notes, metadata=None):
+    pending = [u for u in units if u['status'] == 'needs_ocr']
+    text_units = [u for u in units if u['status'] == 'text']
+    return {'status': 'partial' if pending and text_units else 'needs_ocr' if pending or not units else 'text_ready',
+            'units': units, 'notes': notes, 'metadata': metadata or {},
+            'issues': [{'ordinal': u['ordinal'], 'code': 'TEXT_LAYER_LOW_OR_ABSENT',
+                        'detail': '文字层为空或较少；可能为空白、封面或图像内容，待OCR或人工确认。'} for u in pending]}
+
+
+def local_name(tag):
+    return tag.rsplit('}', 1)[-1]
+
+
+def safe_xml(z, name):
+    i = z.getinfo(name)
+    if i.file_size > 32 * 1024 * 1024:
+        raise ValueError('OFFICE_XML_TOO_LARGE')
+    raw = z.read(name)
+    if b'<!DOCTYPE' in raw.upper() or b'<!ENTITY' in raw.upper():
+        raise ValueError('OFFICE_EXTERNAL_DEFINITION')
+    return ET.fromstring(raw)
+
+
+def relationships(z, part):
+    root = safe_xml(z, part)
+    return {n.attrib['Id']: n.attrib.get('Target', '') for n in root
+            if n.attrib.get('TargetMode') != 'External'}
+
+
+def part_target(prefix, target):
+    if not target or '\\' in target or '..' in PurePosixPath(target).parts:
+        raise ValueError('OFFICE_RESOURCE_PATH')
+    target = target.lstrip('/') if target.startswith('/') else prefix + target
+    if not target.startswith(prefix):
+        raise ValueError('OFFICE_RESOURCE_PATH')
+    return target
+
+
+def paragraph_text(root):
+    rows = []
+    for paragraph in root.iter():
+        if local_name(paragraph.tag) != 'p':
+            continue
+        pieces = []
+        for n in paragraph.iter():
+            kind = local_name(n.tag)
+            if kind == 't':
+                pieces.append(n.text or '')
+            elif kind == 'tab':
+                pieces.append('\t')
+            elif kind in ('br', 'cr'):
+                pieces.append('\n')
+        text = ''.join(pieces)
+        if text.strip():
+            rows.append(text)
+    return '\n'.join(rows)
+
+
+def extract_office(file):
+    with ZipFile(file) as z:
+        infos = z.infolist()
+        if len(infos) > 15000 or any('vbaProject.bin' in i.filename or '..' in PurePosixPath(i.filename).parts for i in infos):
+            raise ValueError('OFFICE_PACKAGE_UNSUPPORTED')
+        names = set(z.namelist())
+        units = []
+        if file.suffix.lower() == '.docx':
+            parts = ['word/document.xml'] + sorted(n for n in names if re.fullmatch(r'word/(?:header\d+|footer\d+|footnotes|endnotes)\.xml', n))
+            for part in parts:
+                root = safe_xml(z, part)
+                text = paragraph_text(root)
+                units.append(unit(len(units) + 1, 'document', '正文' if part == 'word/document.xml' else part, text, {'part': part}))
+            return result(units, ['提取正文、表格内文字及可用页眉页脚、脚注；不代表已识别嵌入图片或核对实际页码版式。'])
+        if file.suffix.lower() == '.pptx':
+            presentation = safe_xml(z, 'ppt/presentation.xml')
+            rels = relationships(z, 'ppt/_rels/presentation.xml.rels')
+            ids = [n for n in presentation.iter() if local_name(n.tag) == 'sldId']
+            for item in ids:
+                rid = next((v for k, v in item.attrib.items() if local_name(k) == 'id' and k.startswith('{')), None)
+                part = part_target('ppt/', rels.get(rid, ''))
+                slide = safe_xml(z, part)
+                units.append(unit(len(units) + 1, 'slide', '第' + str(len(units) + 1) + '页', paragraph_text(slide), {'part': part, 'embeddedImagesNotRecognized': True}))
+            return result(units, ['按原始页序提取PPT文字及表格文字；不识别背景和嵌入图片中的文字，不生成或修改页面。'])
+        if file.suffix.lower() == '.xlsx':
+            workbook = safe_xml(z, 'xl/workbook.xml')
+            rels = relationships(z, 'xl/_rels/workbook.xml.rels')
+            shared = []
+            if 'xl/sharedStrings.xml' in names:
+                for n in safe_xml(z, 'xl/sharedStrings.xml'):
+                    shared.append(''.join(t.text or '' for t in n.iter() if local_name(t.tag) == 't'))
+            for sheet in (n for n in workbook.iter() if local_name(n.tag) == 'sheet'):
+                rid = next(v for k, v in sheet.attrib.items() if local_name(k) == 'id')
+                part = part_target('xl/', rels.get(rid, ''))
+                root = safe_xml(z, part)
+                cells, lines = [], []
+                for row in (n for n in root.iter() if local_name(n.tag) == 'row'):
+                    values = []
+                    for c in row:
+                        if local_name(c.tag) != 'c':
+                            continue
+                        address, kind = c.attrib.get('r', ''), c.attrib.get('t', 'n')
+                        value = next((n.text or '' for n in c if local_name(n.tag) == 'v'), '')
+                        formula = next((n.text or '' for n in c if local_name(n.tag) == 'f'), None)
+                        if kind == 's':
+                            value = shared[int(value)] if value else ''
+                        elif kind == 'inlineStr':
+                            value = ''.join(n.text or '' for n in c.iter() if local_name(n.tag) == 't')
+                        if value or formula:
+                            cells.append({'address': address, 'value': value, 'type': kind, 'styleIndex': c.attrib.get('s'), 'formula': formula, 'cachedValueOnly': formula is not None})
+                            values.append(address + '=' + (value if value else '[公式缓存缺失]'))
+                    if values:
+                        lines.append(' | '.join(values))
+                units.append(unit(len(units) + 1, 'sheet', sheet.attrib.get('name', ''), '\n'.join(lines), {'part': part, 'cells': cells}))
+            return result(units, ['保留原工作表、单元格坐标和公式缓存；不执行公式、不刷新外链，不把数字日期格式推断为已确认日期。'])
+    raise ValueError('UNSUPPORTED_OFFICE_FORMAT')
+
+
+def extract_pdf(file, pdftotext, pdfinfo):
+    proc = subprocess.run([pdfinfo, str(file)], capture_output=True, timeout=120)
+    if proc.returncode:
+        raise ValueError('PDF_METADATA_FAILED')
+    match = re.search(r'^Pages:\s+(\d+)', proc.stdout.decode('utf-8', 'replace'), re.M)
+    if not match or not 0 < int(match[1]) <= 20000:
+        raise ValueError('PDF_PAGE_COUNT_INVALID')
+    count = int(match[1])
+    with tempfile.TemporaryDirectory(prefix='zhouzhi-knowledge-') as tmp:
+        target = Path(tmp) / 'text.txt'
+        proc = subprocess.run([pdftotext, '-layout', '-enc', 'UTF-8', str(file), str(target)], capture_output=True, timeout=180)
+        if proc.returncode or not target.is_file():
+            raise ValueError('PDF_TEXT_EXTRACTION_FAILED')
+        if target.stat().st_size > 128 * 1024 * 1024:
+            raise ValueError('PDF_TEXT_TOO_LARGE')
+        text = target.read_text(encoding='utf-8')
+    pages = text.split('\f')
+    # pdftotext emits a final page terminator. It is never an extra blank page,
+    # including when the text extractor returns fewer pages than pdfinfo reports.
+    if len(pages) > 1 and not pages[-1].strip():
+        pages.pop()
+    if len(pages) != count:
+        raise ValueError('PDF_TEXT_PAGE_COUNT_MISMATCH')
+    units = [unit(i + 1, 'page', '第' + str(i + 1) + '页', p.rstrip(), {'page': i + 1, 'extraction': 'pdf_text_layer'}) for i, p in enumerate(pages)]
+    return result(units, ['按真实PDF页码保存文字层；图像、图表及扫描文字尚未OCR，文字层非空不代表图像内容已覆盖。'], {'pageCount': count})
+
+
+def extract(file, pdftotext, pdfinfo):
+    ext = file.suffix.lower()
+    if ext == '.pdf':
+        return extract_pdf(file, pdftotext, pdfinfo)
+    if ext in ('.docx', '.pptx', '.xlsx'):
+        return extract_office(file)
+    if ext == '.png':
+        with file.open('rb') as f:
+            header = f.read(24)
+        if header[:8] != b'\x89PNG\r\n\x1a\n':
+            raise ValueError('INVALID_PNG')
+        width, height = struct.unpack('>II', header[16:24])
+        u = unit(1, 'image', '原图', '', {'width': width, 'height': height})
+        return result([u], ['图片原件和尺寸已登记，文字待OCR。'])
+    if ext == '.mp4':
+        return {'status': 'media_only', 'units': [{'ordinal': 1, 'kind': 'media', 'label': '原始视频', 'text': '', 'status': 'media_only', 'structured': {}}], 'notes': ['仅登记原始视频；尚未转写音频或识别视频画面。'], 'metadata': {}, 'issues': [{'code': 'MEDIA_NOT_TRANSCRIBED', 'detail': '原始视频已保存，尚未提取音视频内容。'}]}
+    raise ValueError('UNSUPPORTED_FORMAT')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('file', type=Path)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--pdftotext', default=os.environ.get('ZHOUZHI_PDFTOTEXT_BIN', 'pdftotext'))
+    parser.add_argument('--pdfinfo', default=os.environ.get('ZHOUZHI_PDFINFO_BIN', 'pdfinfo'))
+    args = parser.parse_args()
+    data = extract(args.file, args.pdftotext, args.pdfinfo)
+    args.output.write_text(json.dumps(data, ensure_ascii=False))
+    args.output.chmod(0o600)

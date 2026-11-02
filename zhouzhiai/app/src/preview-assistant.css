@@ -250,3 +250,21 @@
 }
 .zh-task-question{margin:12px 0;padding:14px 16px;border:1px solid #b5d7e8;border-radius:12px;background:#f1f8fc;color:#20485d}
 .zh-task-question p{margin:6px 0 8px;font-size:13px;line-height:1.6}
+.zh-assistant-page .zh-welcome{width:min(100%,640px);margin:clamp(24px,6vh,60px) auto 24px;text-align:center}
+.zh-assistant-page .zh-welcome h2{margin:0 0 24px;font-size:27px;line-height:1.4;color:#1d3c4a}
+.zh-mode-choice{display:inline-flex;align-items:center;width:320px;max-width:100%;padding:4px;border:1px solid #edf0f2;border-radius:28px;background:#f0f3f5;gap:3px}
+.zh-shell .zh-mode-choice>button{flex:1;min-width:0;min-height:42px;padding:8px 24px;border:0;border-radius:24px;background:transparent;color:#697e89;font-size:15px;line-height:1.4;font-weight:500}
+.zh-shell .zh-mode-choice>button.selected{background:#fff;color:#214c5e;box-shadow:0 1px 5px #29465512}
+.zh-shell .zh-mode-choice>button:focus-visible{outline:2px solid #0797b5;outline-offset:2px}
+.zh-assistant-page .zh-welcome>p{margin:16px 0 24px;font-size:13px;color:#7b909a}
+.zh-assistant-page .zh-welcome .zh-suggestions{max-width:520px;margin-inline:auto;text-align:left}
+.zh-assistant-page .zh-composer>.zh-mode-toolbar{justify-content:flex-start;gap:14px;margin:0 0 8px}
+.zh-mode-choice.zh-mode-compact{width:156px;border-radius:20px;padding:3px;flex:none}
+.zh-shell .zh-mode-compact>button{min-height:30px;padding:5px 16px;font-size:12px}
+.zh-mode-toolbar>span{font-size:11px;color:#8297a0}
+.zh-answer-preview{opacity:.95}
+@media(max-width:760px){.zh-assistant-page .zh-welcome{margin:18px auto}.zh-assistant-page .zh-welcome h2{font-size:23px;margin-bottom:18px}.zh-mode-choice{width:280px}}
+
+.zh-image-result{display:block;position:relative;width:fit-content;max-width:min(100%,680px);margin:14px 0;border:1px solid #dce8ed;border-radius:12px;overflow:hidden;background:#f2f7fa}.zh-image-result img{display:block;max-width:100%;max-height:520px;object-fit:contain}.zh-image-result span{position:absolute;bottom:8px;right:8px;padding:3px 7px;border-radius:5px;background:#ffffffdd;color:#557686;font-size:11px}
+
+.zh-image-result{padding:0;cursor:zoom-in;text-align:left}.zh-image-modal{width:min(1100px,94vw);max-height:94dvh;padding:16px}.zh-image-modal-toolbar{display:flex;align-items:center;gap:16px;margin-bottom:12px}.zh-image-modal-toolbar b{flex:1;min-width:0;overflow-wrap:anywhere}.zh-image-modal img{display:block;max-width:100%;max-height:76dvh;margin:auto;object-fit:contain}

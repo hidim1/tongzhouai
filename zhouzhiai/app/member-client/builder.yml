@@ -15,8 +15,13 @@ files:
   - preload.cjs
   - credentials.cjs
   - navigation.cjs
+  - endpoint.cjs
+  - installation.cjs
   - package.json
   - icon.png
+  - companion.cjs
+  - companion-preload.cjs
+  - companion/**/*
   - '!node_modules/**/*'
 win:
   target:

@@ -32,7 +32,11 @@ test('智能助理完整正式结果不依赖turn-end，仍生成真实可下载
  };
  t.after(async()=>{previewAI.emit('disconnected',new Error('验收结束'));Object.assign(previewAI,originals);server.closeAllConnections();await new Promise(r=>server.close(r));fs.rmSync(dir,{recursive:true,force:true});});
  const post=async(url,body)=>{const r=await fetch(base+'/api'+url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});assert.equal(r.status,200);return r.json();};
- const s=await post('/preview/sessions',{}),j=await post(`/preview/sessions/${s.id}/tasks`,{message:'整理公开资料并输出Markdown文件'});
+ const s=await post('/preview/sessions',{});assert.equal(s.interactionMode,'chat');
+ const invalid=await fetch(base+`/api/preview/sessions/${s.id}/mode`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({interactionMode:'auto'})});assert.equal(invalid.status,400);
+ const form=new FormData();form.append('files',new Blob(['synthetic only']),'check.txt');const rejected=await fetch(base+`/api/preview/sessions/${s.id}/files`,{method:'POST',body:form});assert.equal(rejected.status,400);assert.match((await rejected.json()).error,/切换到工作模式/);
+ const selected=await fetch(base+`/api/preview/sessions/${s.id}/mode`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({interactionMode:'work'})});assert.equal(selected.status,200);assert.equal((await selected.json()).interactionMode,'work');
+ const j=await post(`/preview/sessions/${s.id}/tasks`,{message:'整理公开资料并输出Markdown文件'});
  let state,job;for(let i=0;i<100;i++){state=await(await fetch(base+'/api/preview/state')).json();job=state.jobs.find(x=>x.id===j.id);if(job.status!=='running')break;await new Promise(r=>setTimeout(r,10));}
  assert.equal(job.status,'completed',job.error);assert.equal(job.phase,'已完成');assert.ok(job.completedAt);assert.equal(job.files.length,1);assert.equal(phases[0],'正在检索公开资料');
  const messages=state.sessions.find(x=>x.id===s.id).messages;assert.equal(messages.length,2);assert.equal(messages[1].text,'已整理完成。');

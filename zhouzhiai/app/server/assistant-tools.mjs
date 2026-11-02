@@ -1,6 +1,8 @@
+import {createImage,imageIntent} from './assistant-images.mjs';
 import fs from 'node:fs';
 import path from 'node:path';import {createHash} from 'node:crypto';
 import {DATA} from './config.mjs';
+import {knowledgeAvailable,knowledgeLookup} from './knowledge-reference.mjs';
 import {versionCatalog} from './assistant-versions.mjs';
 import {assertEditSource} from './assistant-source-scope.mjs';
 import {renderOffice,reviewOffice,recalculateOffice} from './office-render.mjs';
@@ -47,6 +49,10 @@ const templateOperations={type:'array',maxItems:100,items:{anyOf:[
  obj({action:{type:'string',enum:['reorderSlides']},order:strings}),
 ]}};
 export const assistantTools=[
+ tool('zhouzhi_skill_resource','读取本轮适用的完整来源技能资源。list时bundle/resource为空、offset=0、limit=12000，返回真实相对路径和未启用依赖；read用目录返回的bundle和resource，按nextOffset继续读取相关原文。最多每次20000字符；二进制只返回元数据。脚本仅作为文本参考，不执行、不授权电脑控制、代码编写、企业连接或视频。技术目录仅后台使用，不向用户展示。',obj({action:{type:'string',enum:['list','read']},bundle:str,resource:str,offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:20000}})),
+ tool('zhouzhi_skills','按需发现和读取本轮可用的正式工作规范。list返回目录，name与resource传空字符串；read的name只用目录返回名称，resource用SKILL.md或列出的references文件。工具会校验版本并记录读取。规范不授权新的文件、联网、脚本或外部应用操作，不读取任意路径，不将加载细节展示给用户。',obj({action:{type:'string',enum:['list','read']},name:str,resource:str})),
+ tool('zhouzhi_generate_image','按用户明确需求生成或修改静态图片，每次一张。slot为本任务从1开始的不同图片序号，同一序号不可重复提交。referenceIds只能是本轮获准的PNG/JPEG资料或本对话成果ID，修改已有图片必须指定参考ID；保留原件。涉及舟知自我介绍、形象或海报时自动引用定稿小舟，不需也不能猜测品牌参考ID；prompt应将小舟作为清楚可见的角色。用户明确要求不使用时除外。useBrandLogo只在用户需要同舟/舟知品牌时开启。layout为square/landscape/portrait。成功即保存真实PNG并供对话展示，不再生成同名文件。不用于视频、动画或动图。',obj({slot:{type:'integer',minimum:1},title:str,prompt:str,referenceIds:strings,useBrandLogo:{type:'boolean'},layout:{type:'string',enum:['square','landscape','portrait']}})),
+ tool('zhouzhi_knowledge','Read supplier equipment manuals, installation, maintenance and troubleshooting knowledge. Use short Chinese equipment/model/technical keywords. Return original excerpts with document version and page; OCR may require confirmation. Never treat partial matches as a full audit. General AI supplementation must be distinguished from manual evidence.',obj({query:str,offset:integer,limit:integer})),
  tool('zhouzhi_share_answer','任务尚未结束时，仅展示已经有依据的阶段性结论或对用户有用的部分正文。不要展示未经核实的草稿、内部过程、模型服务或工具信息，不声称附件已完成。text不超过2000字，evidenceIds只能引用本任务成功工具回执；涉及联网事实必须已有原文登记。最多3次；最终答复必须完整涵盖所有要求，阶段性文字不是最终交付。',obj({text:str,evidenceIds:strings})),
  tool('zhouzhi_document_design','新建Word或Excel时，按用户用途选择清楚的视觉层级与配色。title使用最终规划文件标题，空字符串表示本任务默认，各成果可分别选择。用户明确要求优先；修改旧文件时不使用，不重排原模板。purpose为简报brief、正式文书formal、数据分析analytical、计划plan、教学educational；accent可为空使用用途默认，或深色#RRGGBB；rationale简述理由，density为comfortable/compact。只用于新成果，不改事实或权限，不默认继承历史文件。',{...officeDesignSchema,properties:{...officeDesignSchema.properties,title:str},required:[...officeDesignSchema.required,'title']}),
  tool('zhouzhi_clarify','关键输入、用途、版本或汇总口径有歧义且会改变结果时，提出一个必要补充问题，并暂停本轮文件制作，不猜测。问题要自然简短，options最多4项，也可以为空供自由回答。用户回复后会承接原任务，不必用户重述。简单问候和能合理完成的任务不使用。',obj({question:str,options:strings})),
@@ -79,7 +85,7 @@ export const assistantTools=[
  tool('zhouzhi_edit_file','仅在用户本轮要求修改对应格式文件时使用。保留原件、版式和未修改内容，另存新版本并检查。Word/PPT/Markdown用唯一原文替换，PPT part为slide:0等0开始页面；Excel按sheet和address修改已有单元格。不改结构、不执行代码；不支持的复杂对象明确失败。成功后成果已经生成，最终files不要重复生成同一文件。',obj({id:str,title:str,replacements:replacementsSchema,cells:cellsSchema})),
 ];
 
-export function createAssistantTools({session,job,save,extractDocument,priorOutputs=[],askAI,isActive=()=>true}){
+export function createAssistantTools({session,job,save,extractDocument,priorOutputs=[],askAI,generateImage,skills,isActive=()=>true,allowedNames=null}){
  const checkpoint=job.checkpoint??={version:1,stage:'analysis'},receipts=checkpoint.toolReceipts??=[];
  const outputs=()=>priorOutputs;
  const permitted=()=>[...session.files.filter(f=>(job.fileIds||[]).includes(f.id)),...outputs().filter(f=>job.priorOutputIds?.includes(f.id)),...(job.files||[])];
@@ -89,6 +95,10 @@ export function createAssistantTools({session,job,save,extractDocument,priorOutp
  const hasFiles=permitted().length>0,formats=job.deliveryFormats||[];
  const fileTools=new Set(['zhouzhi_find_relevant','zhouzhi_semantic_find','zhouzhi_list_files','zhouzhi_read_file','zhouzhi_search_files','zhouzhi_structure','zhouzhi_view_image','zhouzhi_view_page','zhouzhi_ocr_file','zhouzhi_table_stats','zhouzhi_pivot_table','zhouzhi_compare_tables','zhouzhi_reconcile_tables','zhouzhi_inspect_template']);
  const definitions=assistantTools.filter(t=>{
+  if(allowedNames&&!allowedNames.has(t.name))return false;
+  if(t.name==='zhouzhi_knowledge')return knowledgeAvailable(process.env.ZHOUZHI_KNOWLEDGE_DATA||DATA);
+  if(['zhouzhi_skills','zhouzhi_skill_resource'].includes(t.name))return !!skills&&job.interactionMode!=='chat';
+  if(t.name==='zhouzhi_generate_image')return !!generateImage&&job.interactionMode!=='chat'&&imageIntent([job.message,...(job.guidance||[]).map(g=>g.message)].join('\n'),permitted().some(f=>/\.(png|jpe?g)$/i.test(f.name)));
   if(fileTools.has(t.name))return hasFiles;
   if(t.name==='zhouzhi_edit_template')return hasFiles&&formats.some(f=>['docx','pptx'].includes(f));
   if(t.name==='zhouzhi_edit_workbook')return hasFiles&&formats.includes('xlsx');
@@ -125,6 +135,10 @@ export function createAssistantTools({session,job,save,extractDocument,priorOutp
     if(/https?:\/\//i.test(args.text)&&!/来源|依据|链接|网址/.test(job.message))throw Error('来源默认保留后台，不在阶段性正文堆砌链接');
     assertPublicOutput({text:args.text});job.answerUpdates??=[];job.answerUpdates.push({text:args.text.trim(),createdAt:new Date().toISOString()});value={shared:true,remaining:3-job.answerUpdates.length};
    }
+   else if(name==='zhouzhi_knowledge')value=knowledgeLookup(process.env.ZHOUZHI_KNOWLEDGE_DATA||DATA,args);
+   else if(name==='zhouzhi_skills')value=skills.access({...args,resource:args.resource||'SKILL.md'});
+   else if(name==='zhouzhi_skill_resource')value=skills.resourceAccess(args);
+   else if(name==='zhouzhi_generate_image')value=await createImage({job,args,permitted:permitted(),generateImage,save,cancelled});
    else if(name==='zhouzhi_document_design'){if(job.analysisMode==='audit'||job.editOnly||!(job.deliveryFormats||[]).some(f=>['docx','xlsx'].includes(f)))throw Error('本轮没有新建Word或Excel的授权');if(args.title.length>100)throw Error('样式标题过长');const {title,...selection}=args;officeDesign('', '',selection);if(title)(checkpoint.documentDesigns??={})[title]=selection;else checkpoint.documentDesign=selection;value={selected:true,...args};}
    else if(name==='zhouzhi_clarify')value=requestClarification(job,args);
    else if(name==='zhouzhi_find_relevant')value=relevantFiles(await all(),args);

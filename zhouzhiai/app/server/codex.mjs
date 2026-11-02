@@ -137,8 +137,11 @@ export class CodexAdapter extends EventEmitter {
     if (
       msg.method?.startsWith("item/reasoning") ||
       msg.params?.item?.type === "reasoning"
-    )
+    ) {
+      // Liveness only. Never forward or persist reasoning text.
+      this.emit("activity",{threadId:msg.params?.threadId,turnId:msg.params?.turnId});
       return;
+    }
     if (
       msg.method === "account/updated" &&
       providerStatus().provider !== "mikoto"
