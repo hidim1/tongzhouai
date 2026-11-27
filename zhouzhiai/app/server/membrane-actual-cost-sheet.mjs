@@ -1,10 +1,11 @@
+import {costListIncludes,projectCostSpec} from './membrane-selected-cost-spec.mjs';
 const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 // Reuse the source sheet's six columns and styles; its material rows are examples.
 // One actual component row appears once, within its process module. Prices remain
 // in the project ledger, not in a duplicate, appended cost table.
 export async function costWrapStyles(zip){
  let xml=await zip.file('xl/styles.xml').async('string');const xfs=xml.match(/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/),items=[...xfs[1].matchAll(/<xf\b[^>]*(?:\/>|>[\s\S]*?<\/xf>)/g)].map(m=>m[0]),styles={};
- const extra=[105,106].map(id=>{styles[id]=items.length+Object.keys(styles).length;const source=items[id];if(!source)throw Error('成本模板文字样式缺失');return source.replace(/<alignment\b([^>]*)(?:\/>|><\/alignment>)/,(_,attrs)=>'<alignment'+attrs.replace(/\s+wrapText="[^"]*"/g,'')+' wrapText="1"/>');});
+ const extra=[105,106,446].map(id=>{styles[id]=items.length+Object.keys(styles).length;const source=items[id];if(!source)throw Error('成本模板文字样式缺失');return source.replace(/<alignment\b([^>]*)(?:\/>|><\/alignment>)/,(_,attrs)=>'<alignment'+attrs.replace(/\s+wrapText="[^"]*"/g,'')+' wrapText="1"/>');});
  xml=xml.replace(/<cellXfs\b[^>]*>[\s\S]*?<\/cellXfs>/,'<cellXfs count="'+(items.length+extra.length)+'">'+items.join('')+extra.join('')+'</cellXfs>');zip.file('xl/styles.xml',xml);return styles;
 }
 export function actualCostSheet(xml,ledger,wrapStyles={}){
@@ -18,11 +19,11 @@ export function actualCostSheet(xml,ledger,wrapStyles={}){
  };
  let row=1,section=null;const rows=[header],merges=[];
  for(const entry of ledger.entries){
-  if(entry.configuration==='excluded')continue;
+  if(entry.configuration==='excluded'||!costListIncludes(entry))continue;
   if(entry.section!==section){section=entry.section;row++;rows.push(clone(group,row,{A:section}));merges.push('A'+row+':F'+row);}
   row++;entry.row=row;entry.exportRow=row;
-  const formula=entry.key==='cost-29'&&entry.configuration==='design'?"'规模计算表'!J39":entry.key==='cost-30'&&entry.configuration==='design'?"'规模计算表'!J38":null;
-  rows.push(clone(data,row,{A:entry.name,B:entry.model||'待选型',C:entry.material||'',D:entry.quantity,E:entry.unit,F:entry.brand||''},formula?{D:formula}:{}));
+  const formula=entry.quantityMode==='module-device-count'&&entry.configuration==='design'?"IF(AND(COUNT('规模计算表'!F34)=1,'规模计算表'!F34>0,MOD('规模计算表'!F34,1)=0),'规模计算表'!F34,\"\")":entry.key==='cost-29'&&entry.configuration==='design'?"'规模计算表'!J39":entry.key==='cost-30'&&entry.configuration==='design'?"'规模计算表'!J38":null;
+  rows.push(clone(data,row,{A:entry.name,B:projectCostSpec(entry),C:entry.material||'',D:entry.quantity,E:entry.unit,F:entry.brand||''},formula?{D:formula}:{}));
  }
  xml=xml.replace(/<sheetData\b[^>]*>[\s\S]*?<\/sheetData>/,'<sheetData>'+rows.join('')+'</sheetData>').replace(/<dimension\b[^>]*\/>/,'<dimension ref="A1:F'+row+'"/>').replace(/<mergeCells\b[^>]*>[\s\S]*?<\/mergeCells>/,'');
  const merge=merges.length?'<mergeCells count="'+merges.length+'">'+merges.map(ref=>'<mergeCell ref="'+ref+'"/>').join('')+'</mergeCells>':'';

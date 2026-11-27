@@ -5,8 +5,8 @@ export function composerAction(key:ComposerKey,running:boolean,compositionActive
   if(running&&(key.ctrlKey||key.metaKey))return 'steer';
   return 'queue';
 }
-export function processingLabel(duration:number|null|undefined,partial=false){
-  if(typeof duration!=='number'||!Number.isFinite(duration)||duration<0)return '';
-  const seconds=Math.floor(duration/1000),prefix=partial?'已处理至少':'已处理';
-  return seconds<60?`${prefix} ${seconds} 秒`:`${prefix} ${Math.floor(seconds/60)} 分 ${seconds%60} 秒`;
+export function elapsedLabel(createdAt:string,now=Date.now()){
+  const seconds=Math.max(0,Math.floor((now-Date.parse(createdAt))/1000));
+  if(!Number.isFinite(seconds))return '用时 0 秒';
+  return seconds<60?`用时 ${seconds} 秒`:`用时 ${Math.floor(seconds/60)} 分 ${seconds%60} 秒`;
 }

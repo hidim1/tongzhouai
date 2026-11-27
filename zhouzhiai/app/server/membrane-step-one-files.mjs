@@ -1,4 +1,11 @@
+import {caseLinkKeys,deriveCaseWorkflow,resolveCasePipes} from '../shared/membrane-case-workflow.mjs';
+import {reviewLabel,reviewUnit,coilReviewKeys,equipmentSpec,reviewField,reviewInputSpec} from './membrane-review-inputs.mjs';
+export {reviewLabel,coilReviewKeys,equipmentSpec,reviewField} from './membrane-review-inputs.mjs';
+import {allGuidelineFields,guidelineFields} from '../shared/membrane-guideline-selection.mjs';
+import {selectionFields,selectionFieldKeys,selectionModelKeys} from '../shared/membrane-selection-engine.mjs';
 import JSZip from 'jszip';
+import {cipSourceFields} from '../shared/membrane-flow-engineering.mjs';
+import {pumpConnectionKeys,pumpConnectionOptions} from '../shared/membrane-pump-connection.mjs';
 import {normalizePiping} from '../shared/membrane-piping.mjs';
 import {readProjectPackage} from './membrane-ledger-package.mjs';
 import {otherEquipmentCatalog,otherEquipmentFields,otherEquipmentSpec} from '../shared/membrane-bom.mjs';
@@ -7,7 +14,7 @@ import {equipmentExtraFields,pipeKinds} from '../shared/membrane-equipment.mjs';
 import {randomUUID} from 'node:crypto';
 import {officePackageBytes} from './office-package.mjs';
 import {catalog} from '../shared/membrane-step-one-catalog.mjs';
-import {normalizeStepOne,moduleFields,moduleTypes,pressureResults,coilReviewResults,stepOneIssues,moduleScopedKeys,moduleConditions} from '../shared/membrane-step-one.mjs';
+import {normalizeStepOne,moduleFields,moduleTypes,pressureResults,coilReviewResults,stepOneIssues,moduleScopedKeys,moduleConditions,moduleMaterialFields} from '../shared/membrane-step-one.mjs';
 import {calculatePublicModule} from '../shared/membrane-step-one-public-math.mjs';
 import {addCalculationRows} from './membrane-step-one-file-math.mjs';
 import {coilModelSelection,coilLoopFormula} from '../shared/membrane-coil-selection.mjs';
@@ -18,17 +25,27 @@ const options=catalog.schema.options.map(([cell,label])=>({cell,label,options:['
 const globals=[...globalFields,...options];
 const groups={basic:'项目基本信息',extra:'选配装置',operation:'运行与储罐',introduction:'工艺介绍',feed:'进料水技术指标',experiment:'实验工程数据',evaluation:'实验评价与清洗恢复',control:'控制与电气',clean:'清洗条件',material:'材质与公用工程',urs:'特殊要求',scope:'供货安装范围',document:'项目文件需求'};
 const norm=s=>String(s??'').normalize('NFKC').replace(/[\s\u00a0_：:／/（）()·、*%％²³℃]/g,'').toLowerCase();
+// Original templates flatten checkbox values and notes into one cell. Match
+// complete option tokens only: a mention such as “不需要工艺原理图” is a note.
+function originalChecklist(raw,field){
+ const text=String(raw??''),allowed=[...field.checklist.map(([value])=>value),'其他'];
+ try{const value=JSON.parse(text);if(Array.isArray(value?.selected)&&value.selected.every(v=>allowed.includes(v))&&typeof value.notes==='string')return {value:JSON.stringify({selected:value.selected,notes:value.notes}),other:''};}catch{}
+ const selected=[],notes=[],other=[];let mode='selection';
+ for(const piece of text.split(/[；\r\n]+/)){const token=piece.trim();if(!token)continue;
+  if(selected.includes('其他')&&/^其他说明[：:]/.test(token)){mode='other';other.push(token.replace(/^其他说明[：:]/,''));continue;}
+  if(/^补充说明[：:]/.test(token)){mode='notes';notes.push(token.replace(/^补充说明[：:]/,''));continue;}
+  if(mode==='other'){other.push(token);continue;}if(mode==='notes'){notes.push(token);continue;}
+  let matches=allowed.filter(v=>norm(v)===norm(token));
+  if(!matches.length&&field.cell==='B59'&&/^[ABC]$/.test(token))matches=allowed.filter(v=>v.startsWith(token+' '));
+  if(matches.length===1){if(!selected.includes(matches[0]))selected.push(matches[0]);}else{mode='notes';notes.push(token);}
+ }
+ return {value:JSON.stringify({selected,notes:notes.join('；')}),other:other.join('；')};
+}
 const active=d=>d.processRoutes.nodes.slice(0,Number(d.values.F5)||0);
 const uid=()=>'route-'+randomUUID();
+const selectionSpec=key=>{const f=selectionFields.find(f=>f.key===key);return f?{...f,type:f.type||'text'}:null;};
 const nonempty=v=>v!==null&&v!==undefined&&String(v).trim()!=='';
 const ref=(sheet,address)=>`'${sheet.replaceAll("'","''")}'!${address}`;
-const reviewLabels={dailyFeedVolume:'确认日进料量',dailyProductVolume:'确认日产量',annualDays:'年运行天数',electricityPrice:'确认电价',designBasis:'本次设计依据',cores:'选用膜壳装芯数',shells:'选用膜壳数量',loopGroups:'设计内循环组数',shellsA:'排列一单组膜壳数',groupsA:'排列一组数',shellsB:'排列二单组膜壳数',groupsB:'排列二组数',loopFlowA:'单支膜壳循环流量一',twofoldFlux:'浓缩2倍点通量',arrangementNote:'内循环排列补充说明',fluxDiscount:'通量折扣',waterDiscount:'补水通量折扣'};
-Object.assign(reviewLabels,{permeateConductivity:'透析液/纯水电导率',permeateConductivitySource:'透析液电导率依据及版本'});
-export function reviewLabel(key){const bom=otherEquipmentSpec(key);if(bom)return bom.label;if(reviewLabels[key])return reviewLabels[key];let m=key.match(/^pump(\d)(Model|Flow|Head|Power|Material|Count|Brand|Name|Standby|Hours|Load|UnitPrice|PriceSource|Source)$/);if(m)return ['输料泵','增压泵1','增压泵2','循环泵1','循环泵2','清洗泵','补水泵','计量泵','碱计量泵'][+m[1]]+({Model:'型号',Flow:'流量',Head:'扬程',Power:'功率',Material:'材质',Count:'数量',Brand:'品牌',Name:'名称',Standby:'备用数量',Hours:'本工况日运行时长',Load:'本工况电耗系数',UnitPrice:'确认单价',PriceSource:'单价依据及版本',Source:'选型依据及版本'}[m[2]]);const pipe=key.match(/^pipe(Feed|LoopA|LoopB|Makeup|Cleaning)(Parallel|DN|PN)$/);if(pipe)return pipeKinds.find(p=>p.key===pipe[1]).name+({Parallel:'同时运行泵数',DN:'实际口径DN',PN:'实际压力等级PN'}[pipe[2]]);m=key.match(/^sim(Feed|Area|Flux|Ratio|Instant|Discounted|Water)([0-2])$/);if(m)return `第${+m[2]+1}组`+({Feed:'进料流量',Area:'设计面积',Flux:'模拟设计通量',Ratio:'浓缩倍数',Instant:'实验瞬时通量',Discounted:'折扣后通量',Water:'补水流量'}[m[1]]);return key;}
-function reviewUnit(k){if(k==='permeateConductivity')return 'μS/cm';const bom=otherEquipmentSpec(k);if(bom)return bom.suffix==='Count'?bom.item.unit:bom.suffix==='UnitPrice'?'元/'+bom.item.unit:'';if(k==='annualDays')return '天';if(k==='electricityPrice')return '元/kWh';if(k.endsWith('Standby'))return '台';if(k.endsWith('Hours'))return 'h';if(k.endsWith('UnitPrice'))return '元/台';if(k==='cores')return '支/壳';if(k==='shells'||k.startsWith('shells'))return '支';if(k.startsWith('groups')||k==='loopGroups')return '组';if(k.includes('Flow')||k.startsWith('simFeed')||k.startsWith('simWater'))return /^pump[78]Flow$/.test(k)?'L/h':'m³/h';if(k.includes('Head'))return 'm';if(k.includes('Power'))return 'kW';if(k.includes('Count'))return '台';if(k.includes('Area'))return 'm²';if(k.includes('Flux')||k.includes('Instant')||k.startsWith('simDiscounted'))return 'LMH';if(k.includes('Ratio'))return '倍';if(k.toLowerCase().includes('discount'))return '%';return '';}
-export const coilReviewKeys=[...otherEquipmentCatalog.flatMap(r=>otherEquipmentFields.map(k=>r.key+k)),...Object.keys(reviewLabels),...pipeKinds.flatMap(p=>['Parallel','DN','PN'].map(k=>'pipe'+p.key+k)),...Array.from({length:9},(_,i)=>['Model','Flow','Head','Power','Material','Count','Brand',...equipmentExtraFields.map(([k])=>k),...(i===7?['Name']:[])].map(k=>'pump'+i+k)).flat(),...Array.from({length:3},(_,i)=>['Feed','Area','Flux','Ratio','Instant','Discounted','Water'].filter(k=>!(i>0&&['Feed','Flux'].includes(k))&&!(i===0&&k==='Water')).map(k=>'sim'+k+i)).flat()].filter(reviewField);
-export function equipmentSpec(key){const p=catalog.equipmentCatalog.profiles['中空超滤'];if(key.startsWith('v_')){const f=p.variables.find(f=>'v_'+f.key===key);return f?{label:f.label,unit:f.unit,type:'number',preservePrecision:true}:null;}const m=key.match(/^r_([a-zA-Z]+)_([a-zA-Z]+)$/);if(!m)return null;const row=p.rows.find(r=>r.key===m[1]);const labels={model:'型号与厂家',installed:'安装数量',running:'运行数量',capacity:'单机有效能力',duty:'工况总能力需求',dutyHead:'工况扬程需求',head:'可用扬程',pumpEfficiency:'泵效率',motorEfficiency:'电机效率',power:'额定电输入功率',gasPressure:'额定气压',condition:'实际工作点说明',evidence:'依据与版本',excluded:'不配置或共用',reason:'不配置或共用说明'};return row&&labels[m[2]]?{label:row.label+' '+labels[m[2]],type:['model','condition','evidence','excluded','reason'].includes(m[2])?'text':'number',preservePrecision:true}:null;}
-export function reviewField(key){if(key==='pipeDetails')return true;if(otherEquipmentSpec(key))return true;if(/^pump[0-4]Material$|^pump[34]Count$/.test(key))return false;return Object.hasOwn(reviewLabels,key)||/^pump[0-8](?:Model|Flow|Head|Power|Material|Count|Brand|Name|Standby|Hours|Load|UnitPrice|PriceSource|Source)$|^pipe(?:Feed|LoopA|LoopB|Makeup|Cleaning)(?:Parallel|DN|PN)$|^sim(?:Feed|Area|Flux|Ratio|Instant|Discounted|Water)[0-2]$/.test(key);}
 function scalar(cell,seen=new Set(),depth=0){
  if(!cell||depth>20||seen.has(cell.address))return null;
  let v=cell.value;if(v===null||v===undefined)return null;
@@ -45,9 +62,9 @@ function scalar(cell,seen=new Set(),depth=0){
  }
  if(typeof v==='object')return null;return v;
 }
-function valueText(cell,f){let v=scalar(cell);if(v===null)return '';if(f?.type==='number'&&typeof v==='number'&&f.cell==='C12'&&cell.numFmt?.includes('%'))v*=100;if(f?.checklist&&typeof v==='string'&&!v.startsWith('{')){const [selected,note='']=v.split('\n补充说明：');v=JSON.stringify({selected:selected.split('；').filter(Boolean),notes:note});}if(f?.options){const match=f.options.filter(x=>norm(x)===norm(v));if(match.length===1)v=match[0];}return String(v).trim();}
+function valueText(cell,f){let v=scalar(cell);if(v===null)return '';if(f?.type==='number'&&typeof v==='number'&&f.cell==='C12'&&cell.numFmt?.includes('%'))v*=100;if(f?.checklist&&typeof v==='string'&&!v.startsWith('{')){const [selected,note='']=v.split('\n补充说明：');v=JSON.stringify({selected:selected.split('；').filter(Boolean),notes:note});}if(f?.options){const match=f.options.filter(x=>norm(x)===norm(v));if(match.length===1)v=match[0];}return f?.cell==='F10'?String(v):String(v).trim();}
 function validValue(value,f){
- if(!value.trim())return '空白未导入';if(value.length>12000)return '内容超过允许长度';
+ if(!value.trim())return '空白未导入';if(value.length>(f?.maxLength||12000))return '内容超过允许长度';
  if(f?.options&&!f.options.includes(value))return '无法唯一对应现有勾选项，请人工核对';
  if(f?.checklist){try{const x=JSON.parse(value);if(!Array.isArray(x.selected)||x.selected.some(v=>![...f.checklist.map(x=>x[0]),'其他'].includes(v))||typeof x.notes!=='string')throw Error();}catch{return '文件需求或供货范围格式不匹配';}}
  if(f?.type==='date'&&!/^\d{4}-\d{2}-\d{2}$/.test(value))return '日期格式无法识别';
@@ -55,11 +72,32 @@ function validValue(value,f){
  return '';
 }
 function spec(scope,key,type){if(scope==='global')return globals.find(f=>f.cell===key);if(scope==='node')return moduleFields(type).find(f=>f.cell===key);return null;}
-export const STEP_ONE_ANALYSIS_REVISION=4;
+// Original material cells intentionally retain template defaults when no choice
+// was made. An unchanged package can distinguish those defaults from the actual
+// module inputs. Empty choices stay empty; an import never clears another module.
+function restoreModuleMaterialInputs(records,ledger){
+ const saved=ledger.savedProjectInputs?.moduleMaterials;
+ if(saved?.version!==1)return;
+ for(const field of moduleMaterialFields)for(const [part,scopes,scope,specification] of [
+  ['values',['global','node'],'node',field],
+  ['notes',['note','nodeNote'],'nodeNote',{label:field.label+'备注'}]
+ ]){
+  const raw=saved[part]?.[field.cell];if(typeof raw!=='string')continue;
+  const existing=records.find(r=>r.key===field.cell&&r.index<=0&&scopes.includes(r.scope));
+  if(!raw.trim()){
+   if(existing)Object.assign(existing,{value:'',valid:false,issue:'原项目未选择；原表保留值仅作模板参考',formula:null,inputOrigin:'template-reference'});
+   continue;
+  }
+  const issue=validValue(raw,specification),data={value:raw,valid:!issue,issue,formula:null,inputOrigin:'saved-input',source:existing?.source||'本模块保存的填写值（原表未修改，非厂家确认）'};
+  if(existing)Object.assign(existing,data);
+  else records.push({id:'item-'+records.length,scope,key:field.cell,index:0,label:specification.label,...data});
+ }
+}
+export const STEP_ONE_ANALYSIS_REVISION=18;
 export async function analyzeStepOneFile(bytes,kind,{includeEmpty=false}={}){
  if(!documentKinds[kind])throw Error('请选择开发建议书或规模计算书');await officePackageBytes(bytes);
  const wb=new ExcelJS.Workbook();await wb.xlsx.load(bytes,{ignoreNodes:['drawing','picture','extLst']});if(wb.worksheets.length>120)throw Error('工作表过多');let count=0;for(const s of wb.worksheets){if(s.rowCount>20000)throw Error('工作表行数过多');s.eachRow(r=>r.eachCell(()=>{if(++count>150000)throw Error('工作簿内容过多');}));}
- const records=[],warnings=[],routeTypes=[];let native=false;
+ const records=[],warnings=[],routeTypes=[],savedCaseLinks=[],savedPipingOrigins=[];let native=false;
  function add(scope,key,type,index,cell,f,override){const value=override??valueText(cell,f);if(!nonempty(value)&&!includeEmpty){if(cell.formula)warnings.push(cell.worksheet.name+'!'+cell.address+' 公式无法可靠重算，未作为填写值导入。');return;}const issue=validValue(String(value??''),f),master=cell.isMerged?cell.master:cell;records.push({id:'item-'+records.length,scope,key,type,index,label:f?.label||key,unit:f?.unit||'',value:String(value??''),valid:!issue,issue,source:cell.worksheet.name+'!'+master.address,formula:cell.formula||null,...(includeEmpty?{inputType:f?.type||'text',preserveDefault:f?.preserveDefault||f?.group==='material'||otherEquipmentSpec(key)?.suffix==='Material'||otherEquipmentSpec(key)?.suffix==='Brand'||/pump\d(?:Material|Brand)$/.test(key),percent:f?.percent||cell.numFmt?.includes('%')||false,...(key==='rawTankCount'&&typeof scalar(cell)==='string'?{embeddedText:String(scalar(cell))}:{})}:{} )});}
  const data=wb.getWorksheet('填写数据');
  if(data&&data.getCell('A1').value==='舟知步骤一文件'){
@@ -69,8 +107,8 @@ export async function analyzeStepOneFile(bytes,kind,{includeEmpty=false}={}){
    if(!m)continue;const [,scope,key]=m;
    if(['node','nodeNote','review','equipment'].includes(scope)&&!moduleTypes.includes(type)){if(type===''){warnings.push('存在未选择工艺的空白节点，本次未导入这些节点参数。');continue;}throw Error('文件中的工艺类型无效');}
    if(['node','nodeNote','review','equipment'].includes(scope)){if(!Number.isSafeInteger(index)||index<0||index>=100)throw Error('文件流程序号无效');if(routeTypes[index]&&routeTypes[index]!==type)throw Error('同一流程出现不同工艺类型');routeTypes[index]=type;}
-   const f=scope==='equipment'?equipmentSpec(key):scope==='review'?otherEquipmentSpec(key)||{label:reviewLabel(key),type:/(?:Model|Material|Brand|Name|Source)$|^(arrangementNote|designBasis)$/.test(key)?'text':'number',min:0,preservePrecision:true,...(key==='designBasis'?{options:['浓缩倍率','回收率']}:{})}:spec(scope,key,type);if(scope==='global'&&!f||scope==='node'&&!f)continue;
-   if(scope==='review'&&(!reviewField(key)||!['卷式纳滤','卷式反渗透'].includes(type)))continue;
+   const f=scope==='equipment'?equipmentSpec(key):scope==='review'?reviewInputSpec(key)||allGuidelineFields.find(f=>f.key===key)||selectionSpec(key)||otherEquipmentSpec(key)||{label:reviewLabel(key),type:/(?:Model|Material|Brand|Name|Source|Connection|ConnectionNote)$|^(arrangementNote|designBasis)$/.test(key)?'text':'number',min:0,preservePrecision:true,...(key==='designBasis'?{options:['浓缩倍率','回收率']}:{})}:spec(scope,key,type);if(scope==='global'&&!f||scope==='node'&&!f)continue;
+   if(scope==='review'&&!(guidelineFields(type).some(f=>f.key===key)||reviewField(key)&&['卷式纳滤','卷式反渗透'].includes(type)))continue;
    if(scope==='equipment'&&(type!=='中空超滤'||!f))continue;
    if(scope==='note'&&!globals.some(f=>f.cell===key||f.cell+'Other'===key))continue;
    if(scope==='nodeNote'&&!moduleFields(type).some(f=>f.cell===key))continue;
@@ -86,7 +124,7 @@ export async function analyzeStepOneFile(bytes,kind,{includeEmpty=false}={}){
   const designRow=cells.find(c=>norm(scalar(c))==='工艺设计参数')?.row;if(!designRow)throw Error('缺少工艺设计参数分区，无法可靠识别');
   const find=(aliases,section)=>cells.find(c=>aliases.some(x=>norm(scalar(c))===norm(x))&&(section==='design'?c.row>=designRow&&c.row<designRow+11:section==='lab'?c.row<designRow:true));
   const mapping=[['global','B2',['业主名称']],['global','B3',['业主电话']],['global','B4',['项目名称']],['global','F2',['编制人']],['global','F3',['编制日期']],['global','F4',['需求日期']],['global','B5',['装置名称']],['global','B6',['可共用部分']],['global','C7',['原水箱','进料罐体积/数量','缓冲罐/清洗罐容积','CIP清洗罐容积/数量','缓冲罐/清洗罐容积/数量'],'design'],['global','C8',['运行模式'],'design'],['global','C9',['清洗模式'],'design'],
-   ['node','C10',['单套进料总量'],'design'],['node','C11',['设计工作时间'],'design'],['node','C15',['加水体积'],'design'],['node','concentrationFactor',['浓缩倍数','浓缩倍率'],'design'],['node','C12',['回收率（%）','回收率'],'design'],['node','F7',['设计膜通量'],'design'],['node','F10',['膜元件型号'],'design'],['node','F11',['膜元件面积'],'design'],['node','F12',['来料温度'],'design'],['node','F13',['设计控温范围'],'design'],['node','F14',['设计最高压力'],'design'],['node','B17',['管道表面焊接等级']],['node','deviceCount',['套数']]];
+   ['node','C10',['单套进料总量'],'design'],['node','C11',['设计工作时间'],'design'],['node','C15',['加水体积'],'design'],['node','concentrationFactor',['浓缩倍数','浓缩倍率'],'design'],['node','C12',['回收率（%）','回收率'],'design'],['node','F7',['设计膜通量'],'design'],['node','F10',['膜元件型号','膜元件型号（参考）'],'design'],['node','F11',['膜元件面积'],'design'],['node','F12',['来料温度'],'design'],['node','F13',['设计控温范围'],'design'],['node','F14',['设计最高压力'],'design'],['node','B17',['管道表面焊接等级']],['node','deviceCount',['套数']]];
   if(includeEmpty){const ratio=find(['加水倍数'],'design');if(ratio)add('calculated',kind==='proposal'?'factorWaterRatio':'C14','',0,sheet.getCell(ratio.row,ratio.col+1),{label:'加水倍数',type:'number',preservePrecision:true});}
   const labs={labPrevious:['前工艺介绍'],labProcess:['本装置工艺介绍'],labMaterial:['物料名称'],labMw:['产品分子量'],labConcentration:['产品浓度'],labWet:['湿固浓度'],labDensity:['密度'],labViscosity:['粘度'],labSolvent:['溶剂种类及浓度'],labFeedTemp:['来料温度'],labPh:['pH范围'],labConductivity:['电导率'],labChloride:['氯离子浓度'],labTransmittance:['透光度'],labModel:['膜元件型号'],labChannel:['膜元件流道'],labArea:['膜元件面积'],labCount:['膜元件数量'],labHours:['工作时间'],labFeed:['进料体积'],labConcentrate:['浓缩液体积'],labWater:['加水体积'],labFiltrate:['滤液体积'],labFlux:['批次平均通量'],labFilter:['保安过滤方式'],labTemp:['实验温度'],labPressure:['进压/跨膜压差'],labDrop:['单膜压降'],labFlow:['单膜循环流量'],labBatches:['稳定批次数'],labQuality:['实验滤液或浓液质量评价指标'],labRecovery:['实验清洗恢复情况']};
   for(const [key,aliases]of Object.entries(labs))mapping.push(['global',key,aliases,'lab']);
@@ -96,8 +134,9 @@ export async function analyzeStepOneFile(bytes,kind,{includeEmpty=false}={}){
   for(const[scope,key,aliases,section]of mapping){const label=find(aliases,section);if(!label)continue;const cell=sheet.getCell(label.row,label.col+1);const token=scope+':'+key;if(used.has(token))continue;used.add(token);const f=spec(scope,key,'卷式纳滤');add(scope,key,'',0,cell,f);
    if(f?.options){const note=sheet.getCell(label.row,label.col+2),example=/备注药剂|选填|例如|根据设计|m3|m³|批次式|停机\s*CIP|LMH|℃/i.test(String(scalar(note)));if(includeEmpty&&moduleScopedKeys.has(key)&&!note.formula)add(scope==='node'?'nodeNote':'note',key,'',0,note,{label:f.label+'备注',preserveDefault:true},example?'':undefined);else if(nonempty(scalar(note))&&!example)add(scope==='node'?'nodeNote':'note',key,'',0,note,{label:f.label+'备注'});}
   }
-  const scopeLabel=find(['工程供货安装服务工程外围范围']);if(scopeLabel){const cell=sheet.getCell(scopeLabel.row+7,scopeLabel.col+1),text=scalar(cell);if(includeEmpty||typeof text==='string'&&text.trim())add('global','B55','',0,cell,spec('global','B55'),JSON.stringify({selected:[],notes:text}));}
-  const docLabel=find(['项目文件需求']);if(docLabel){const cell=sheet.getCell(docLabel.row,docLabel.col+1),text=String(scalar(cell)||''),letter=text.match(/^([ABC])(?:[，,、\s]|$)/)?.[1],f=spec('global','B59');if(includeEmpty||text)add('global','B59','',0,cell,f,JSON.stringify({selected:letter?[f.checklist.find(([v])=>v.startsWith(letter))[0]]:[],notes:text}));}
+  const addChecklist=(key,cell)=>{const f=spec('global',key),text=String(scalar(cell)||''),parsed=originalChecklist(text,f);if(includeEmpty||text)add('global',key,'',0,cell,f,parsed.value);if(parsed.other)add('note',key+'Other','',0,cell,{label:f.label+'其他说明'},parsed.other);};
+  const scopeLabel=find(['工程供货安装服务工程外围范围']);if(scopeLabel)addChecklist('B55',sheet.getCell(scopeLabel.row+7,scopeLabel.col+1));
+  const docLabel=find(['项目文件需求']);if(docLabel)addChecklist('B59',sheet.getCell(docLabel.row,docLabel.col+1));
   for(const [key,labels]of [['cores',['选用膜壳装芯数']],['shells',['选用膜壳数量（支）','选用膜壳数量']],['loopGroups',['设计内循环组数']]]){const label=find(labels);if(label&&label.col>=9)add('review',key,'',0,sheet.getCell(label.row,label.col+1),{label:reviewLabel(key),type:'number',min:0,preservePrecision:true});}
   {
    const arrangement=find(['设计内循环排列形式']);if(arrangement&&arrangement.col>=9)for(const [i,key] of ['shellsA','groupsA','shellsB','groupsB'].entries())add('review',key,'',0,sheet.getCell(arrangement.row,arrangement.col+i+1),{label:reviewLabel(key),type:'number',min:0,preservePrecision:true});
@@ -106,6 +145,20 @@ export async function analyzeStepOneFile(bytes,kind,{includeEmpty=false}={}){
    for(const[key,labels]of [['fluxDiscount',['折扣通量','通量折扣']],['waterDiscount',['补水通量折扣']]]){const label=find(labels);if(label&&label.col>=9){const c=sheet.getCell(label.row+1,label.col),value=scalar(c);add('review',key,'',0,c,{label:reviewLabel(key),type:'number',min:0,max:100,preservePrecision:true,percent:true},typeof value==='number'?String(value*100):undefined);}}
   }
   const pumpHeader=find(['泵选项']);if(!wb.getWorksheet('设备明细')&&pumpHeader&&pumpHeader.col>=9)for(let i=0;i<9;i++)for(const[offset,suffix]of ['Model','Flow','Head','Power','Material','Count','Brand'].entries()){const key='pump'+i+suffix;if(!reviewField(key))continue;add('review',key,'',0,sheet.getCell(pumpHeader.row+i+1,pumpHeader.col+offset+1),{label:reviewLabel(key),unit:reviewUnit(key),type:['Model','Material','Brand'].includes(suffix)?'text':'number',min:0,preservePrecision:true});}
+  // The original cleaning-flow row is an input only when a person supplied a
+  // literal. The template's J50=J39 refers to element count, not a flow; do not
+  // convert that formula or its stale cache into a confirmed cleaning duty.
+  const cleaningFlow=find(['设计进料流量（按清洗流量）']);
+  if(cleaningFlow&&cleaningFlow.col>=9){const cell=sheet.getCell(cleaningFlow.row,cleaningFlow.col+1);if(cell.formula)warnings.push(sheet.name+'!'+cell.address+' 清洗流量仍为公式，不能确认它是独立清洗运行点，未作为清洗流量导入。');else add('review','cipFlow','',0,cell,{label:reviewLabel('cipFlow'),unit:'m³/h',type:'number',min:0.1});}
+  // Only a literal at the uniquely identified cleaning-permeate flow input is
+  // a declared value. Never promote the template's 15*area formula or its cache.
+  const cleaningHeader=cells.find(c=>(!c.isMerged||c.master.address===c.address)&&norm(scalar(c))==='清洗走水'&&c.col>=9);
+  if(cleaningHeader){const row=cleaningHeader.row,col=cleaningHeader.col,labels=['进水','透析','浓缩'];
+   if(labels.every((label,i)=>norm(scalar(sheet.getCell(row+1,col+i)))===norm(label))&&['流量m3h','设计值'].includes(norm(scalar(sheet.getCell(row+3,9))))){
+    const cell=sheet.getCell(row+3,col+1);if(cell.formula){if(!includeEmpty)warnings.push(sheet.name+'!'+cell.address+' 清洗透析流量为计算值，不作为独立填写的清洗运行点导入。');}
+    else add('review','cipPermeateFlow','',0,cell,reviewInputSpec('cipPermeateFlow'));
+   }
+  }
   // Count embedded in the original tank unit cell is distinct from its volume.
   const tank=find(['原水箱','进料罐体积/数量','缓冲罐/清洗罐容积','CIP清洗罐容积/数量','缓冲罐/清洗罐容积/数量'],'design');if(tank){const unit=sheet.getCell(tank.row,tank.col+2),m=String(scalar(unit)||'').match(/[（(]\s*(\d*(?:\.\d+)?)\s*[）)]\s*个/);if(m&&(m[1]||includeEmpty))add('global','rawTankCount','',0,unit,spec('global','rawTankCount'),m[1]);}
   const pointHeader=cells.find(c=>norm(scalar(c))==='浓缩倍数'&&c.row<designRow&&c.col>=5);if(pointHeader&&pointHeader.col>=5)for(let i=0;i<6;i++){const row=pointHeader.row+1+i,p=sheet.getCell(row,pointHeader.col);if(!includeEmpty&&typeof scalar(p)!=='number')continue;for(let j=0;j<3;j++)add('point',i+'-'+j,'',0,sheet.getCell(row,pointHeader.col+j),{label:`实验点位${i+1} ${['浓缩倍数','通量','压力'][j]}`,type:'number',min:0});}
@@ -134,36 +187,64 @@ export async function analyzeStepOneFile(bytes,kind,{includeEmpty=false}={}){
  }
  // Restore only explicit declarations from an unchanged, validated package. A declaration
  // remains an input awaiting drawing verification, never a confirmed CAD quantity.
+ let preservedLedger=null;
  if(!native){let ledger=null;try{ledger=await readProjectPackage(await JSZip.loadAsync(bytes));}catch(error){if(error.code!=='PROJECT_PROJECTION_CHANGED')throw error;warnings.push('表内数据已修改：旧设备明细内的填写记录不再采用，请核对当前单元格后重新确认。');}
-  if(ledger){
+  if(ledger){preservedLedger=ledger;restoreModuleMaterialInputs(records,ledger);
+   const links=ledger.savedReviewInputs?.version===1?caseLinkKeys(ledger.savedReviewInputs.caseLinks):[];if(links.length)savedCaseLinks.push({index:0,keys:links});
    // Original templates expose one of the two independent inputs. Restore the
    // other declared input and selected basis only from an unchanged package.
    // Never derive one branch from the other or override a real worksheet cell.
    for(const [scope,key,raw,f]of [
+    ...(ledger.savedProjectInputs?.version===1?['B55','B59'].map(key=>['note',key+'Other',ledger.savedProjectInputs.checklistOtherNotes?.[key],{label:spec('global',key).label+'其他说明',restoreDeclared:true,restoreSource:'项目保存的其他选项说明（原表未修改）'}]):[]),
+    ...(ledger.savedProjectInputs?.version===1?['B55','B59'].map(key=>['global',key,ledger.savedProjectInputs.checklists?.[key],{...spec('global',key),restoreDeclared:true,restoreSource:'项目保存的勾选与补充说明（原表未修改）'}]):[]),
+    ...(ledger.savedProjectInputs?.version===1?[['global','B31',ledger.savedProjectInputs.specialRequirements,spec('global','B31')],['node','designCapacity',ledger.savedProjectInputs.designCapacity,spec('node','designCapacity','卷式纳滤')]]:[]),
+    ...Object.entries(ledger.savedReviewInputs?.version===1?ledger.savedReviewInputs.values||{}:{}).map(([key,raw])=>['review',key,raw,reviewInputSpec(key)]).filter(([, ,raw,f])=>f&&typeof raw==='string'),
+    ...allGuidelineFields.map(f=>['review',f.key,ledger.selectionInputs?.[f.key],{...f,type:f.type||'text'}]),
+    ...selectionFields.map(f=>['review',f.key,ledger.selectionInputs?.[f.key],{...f,type:f.type||'text'}]),
+    ...selectionModelKeys.map(key=>['review',key,ledger.selectionInputs?.[key],{label:reviewLabel(key),type:'text',restoreDeclared:true}]),
+    ...cipSourceFields.map(f=>['review',f.key,ledger.selectionInputs?.[f.key],reviewInputSpec(f.key)]),
+    ...pumpConnectionKeys.map(key=>['review',key,ledger.selectionInputs?.[key],{label:reviewLabel(key),unit:reviewUnit(key),type:key.endsWith('CasingPressure')?'number':'text',...(key.endsWith('Connection')?{options:pumpConnectionOptions}:key.endsWith('CasingPressure')?{min:0.1}:{} )}]),
     ['node','C12',ledger.design?.recovery,spec('node','C12','卷式纳滤')],
     ['node','concentrationFactor',ledger.design?.concentrationFactor,spec('node','concentrationFactor','卷式纳滤')],
+    ...(!ledger.savedReviewInputs?['cores','shells'].map(key=>['review',key,ledger.design?.[key],reviewInputSpec(key)]):[]),
     ['review','designBasis',ledger.designBasis,{label:reviewLabel('designBasis'),type:'text',options:['浓缩倍率','回收率']}],
     ['review','permeateConductivity',ledger.selectionInputs?.permeateConductivity,{label:reviewLabel('permeateConductivity'),type:'number',min:0,preservePrecision:true}],
     ['review','permeateConductivitySource',ledger.selectionInputs?.permeateConductivitySource,{label:reviewLabel('permeateConductivitySource'),type:'text'}]
    ]){
-    if(raw===null||raw===undefined||raw===''||records.some(r=>r.scope===scope&&r.key===key&&r.index===0))continue;
-    const value=String(raw),issue=validValue(value,f);records.push({id:'item-'+records.length,scope,key,index:0,value,label:f.label,valid:!issue,issue,source:'舟知文件保存的独立填写值（未获工程确认）',formula:null});
+    if(raw===null||raw===undefined||raw==='')continue;const existing=records.find(r=>r.scope===scope&&r.key===key&&r.index===0);if(existing&&!f.restoreDeclared)continue;if(existing){Object.assign(existing,{value:String(raw),valid:!validValue(String(raw),f),issue:validValue(String(raw),f),formula:null,source:f.restoreSource||'项目明确选型输入（区别于规格要求）'});continue;}
+    const value=String(raw),issue=validValue(value,f);records.push({id:'item-'+records.length,scope,key,index:0,value,label:f.label,valid:!issue,issue,source:f.restoreSource||'舟知文件保存的独立填写值（未获工程确认）',formula:null});
    }
    if(ledger.piping?.inputs&&(ledger.piping.inputs.pipes.length||ledger.piping.inputs.interfaces.length)){const value=JSON.stringify(normalizePiping(ledger.piping.inputs));records.push({id:'item-'+records.length,scope:'review',key:'pipeDetails',index:0,value,label:'已保存的管段与接口配置',valid:true,issue:null,source:'项目内已保存填写数据（待图纸核对）',formula:null});}const bom=wb.getWorksheet('成本核算表');for(const entry of ledger.entries){const declaration=entry.inputDeclaration;if(!declaration)continue;const ref=otherEquipmentCatalog.find(r=>r.row===(entry.legacyRow??entry.row));if(!ref)continue;
    for(const [property,suffix]of [['state','State'],['quantity','Count'],['source','Source'],['model','Model'],['material','Material'],['brand','Brand']]){const raw=declaration[property];if(raw===null||raw===undefined||String(raw).trim()==='')continue;const key=ref.key+suffix,f=otherEquipmentSpec(key),value=String(raw).trim(),issue=validValue(value,f);const existing=records.find(r=>r.scope==='review'&&r.key===key&&r.index===0),source='项目明确填写记录（'+entry.key+'，待图纸核对）';if(existing)Object.assign(existing,{value,valid:!issue,issue,source,formula:null});else if(bom){add('review',key,'',0,bom.getCell('A'+(entry.row||ref.row)),f,value);records.at(-1).source=source;}else records.push({id:'item-'+records.length,scope:'review',key,index:0,value,label:f.label,valid:!issue,issue,source,formula:null});}
   }}
  }
+ // Recover legacy origin against the original source's inputs, before the
+ // selected target can change pressure/material. A marker alone is insufficient.
+ if(!native){const ledger=preservedLedger;
+  if(ledger?.piping?.inputs){const inputs=normalizePiping(ledger.piping.inputs),auto=ledger.piping.autoLink,originalValues={},originalNotes={},originalReview={};
+   for(const record of records)if(record.valid&&record.index<=0){if(['global','node'].includes(record.scope))originalValues[record.key]=record.value;else if(['note','nodeNote'].includes(record.scope))originalNotes[record.key]=record.value;else if(record.scope==='review')originalReview[record.key]=record.value;}
+   originalReview.pipeDetails=JSON.stringify(inputs);
+   const same=(a,b)=>JSON.stringify(normalizePiping({pipes:[a],interfaces:[]}).pipes[0])===JSON.stringify(normalizePiping({pipes:[b],interfaces:[]}).pipes[0]),validSnapshot=p=>p.source.startsWith('自动参考选径；')&&p.length===''&&p.flanges===''&&p.clamps==='';
+   let snapshots=[],enabled=false;
+   if(auto?.enabled===true){enabled=true;const saved=normalizePiping({pipes:auto.snapshots||[],interfaces:[]}).pipes;snapshots=inputs.pipes.filter(p=>validSnapshot(p)&&saved.some(s=>same(p,s)));}
+   else {const recovered=resolveCasePipes(originalValues,originalReview,[],originalNotes);snapshots=inputs.pipes.filter(p=>validSnapshot(p)&&recovered.generated.some(s=>same(p,s)));enabled=snapshots.length>0;}
+   if(enabled)savedPipingOrigins.push({index:0,enabled:true,pipes:snapshots});
+  }
+ }
+ // A stored automatic binding is provenance, not an independent manual
+ // declaration. Keep the original cell/record reference available for review.
+ for(const saved of savedCaseLinks)for(const key of saved.keys){const r=records.find(r=>r.scope==='review'&&r.index===saved.index&&r.key===key);if(r?.valid){r.inputOrigin='linked-calculation';r.originalSource=r.source;r.source='原项目保存的计算关联结果（非独立手填或厂家确认；导入后按已选字段核对关联）；'+(/^[^!]+![A-Z]+\d+$/.test(r.source)?r.source:'字段 '+key);}}
  const duplicates=new Set();for(const r of records){const key=[r.scope,r.index,r.key].join(':');if(duplicates.has(key))throw Error('同一字段在文件中重复，请先消除歧义');duplicates.add(key);}
- if(!records.length)throw Error('没有识别到可填写的参数');return {analysisRevision:STEP_ONE_ANALYSIS_REVISION,native,routeTypes,records,warnings};
+ if(!records.length)throw Error('没有识别到可填写的参数');return {analysisRevision:STEP_ONE_ANALYSIS_REVISION,native,routeTypes,records,warnings,savedCaseLinks,savedPipingOrigins};
 }
 export function previewImport(analysis,input,config={}){
  const draft=normalizeStepOne(input),nodes=active(draft);let targetIndex=0,types=analysis.routeTypes.length?analysis.routeTypes:nodes.map(n=>n.type);
  if(!analysis.native){targetIndex=config.targetNodeId?nodes.findIndex(n=>n.id===config.targetNodeId):nodes.length;if(targetIndex<0)throw Error('目标工艺节点不存在');const type=targetIndex<nodes.length?nodes[targetIndex].type:config.newType;if(!moduleTypes.includes(type))throw Error('请选择导入的目标工艺节点或新节点工艺类型');types=[...nodes.map(n=>n.type)];types[targetIndex]=type;}
  const routeChange=types.length!==nodes.length||types.some((t,i)=>t!==nodes[i]?.type),rows=[];
- for(const original of analysis.records){const r=!analysis.native&&moduleScopedKeys.has(original.key)&&['global','note'].includes(original.scope)?{...original,scope:original.scope==='global'?'node':'nodeNote'}:original;const index=analysis.native?r.index:targetIndex,type=types[index],node=nodes[index];let current='';
+ for(const original of analysis.records){const r=!analysis.native&&original.scope==='global'&&original.key==='labProcess'?{...original,scope:'node',key:'processRequirement',label:'工艺要求与说明'}:!analysis.native&&moduleScopedKeys.has(original.key)&&['global','note'].includes(original.scope)?{...original,scope:original.scope==='global'?'node':'nodeNote'}:original;const index=analysis.native?r.index:targetIndex,type=types[index],node=nodes[index];let current='';
   if(r.scope==='global')current=draft.values[r.key]||'';else if(r.scope==='note')current=draft.notes[r.key]||'';else if(r.scope==='point'){const[i,j]=r.key.split('-').map(Number);current=draft.points[i]?.[j]||'';}else if(node?.type===type)current=r.scope==='node'?node.values[r.key]||'':r.scope==='nodeNote'?node.notes[r.key]||'':r.scope==='equipment'?node.review?.equipment?.inputs?.[r.key]||'':node.review?.values?.[r.key]||'';
   if(node&&moduleScopedKeys.has(r.key)&&['node','nodeNote'].includes(r.scope)){const m=moduleConditions(node,draft.values,draft.notes);current=(r.scope==='node'?m.values:m.notes)[r.key]||'';}
-  const f=r.scope==='node'?moduleFields(type).find(f=>f.cell===r.key):null,issue=r.scope==='node'?!f?'该工艺不包含此参数':validValue(r.value,f):r.scope==='review'&&!['卷式纳滤','卷式反渗透'].includes(type)?'该工艺的设计核对尚未开放':r.scope==='equipment'&&type!=='中空超滤'?'该工艺不采用中空膜设备核对':r.issue;
+  const f=r.scope==='node'?moduleFields(type).find(f=>f.cell===r.key):null,issue=r.scope==='node'?!f?'该工艺不包含此参数':validValue(r.value,f):r.scope==='review'&&!guidelineFields(type).some(f=>f.key===r.key)&&!['卷式纳滤','卷式反渗透'].includes(type)?'该工艺的设计核对尚未开放':r.scope==='equipment'&&type!=='中空超滤'?'该工艺不采用中空膜设备核对':r.issue;
   rows.push({...r,index,type,current,valid:r.valid&&!issue,issue:issue||r.issue,conflict:nonempty(current)&&current!==r.value,selected:r.valid&&!issue&&!nonempty(current)});
  }
  return {rows,routeTypes:types,routeChange,targetIndex,warnings:analysis.warnings};
@@ -173,7 +254,19 @@ export function applyImport(analysis,input,config,selectedIds,replaceRoute){
  const chosen=selectedIds.map(id=>{const row=preview.rows.find(r=>r.id===id);if(!row?.valid)throw Error('选择了无效或待核对的参数');return row;});
  if(preview.routeChange&&chosen.some(r=>['node','nodeNote','review','equipment'].includes(r.scope))&&!replaceRoute)throw Error('工艺路线不同，请确认路线调整后再导入');const d=normalizeStepOne(input),old=active(d);
  if(preview.routeChange&&replaceRoute){d.processRoutes.nodes=preview.routeTypes.map((type,i)=>old[i]?.type===type?old[i]:{id:uid(),type,values:analysis.native?{}:Object.fromEntries([...moduleScopedKeys].map(k=>[k,''])),notes:{},review:{},drafts:{}});d.values.F5=String(preview.routeTypes.length);}
- for(const r of chosen){if(r.scope==='global')d.values[r.key]=r.value;else if(r.scope==='note')d.notes[r.key]=r.value;else if(r.scope==='point'){const[i,j]=r.key.split('-').map(Number);while(d.points.length<=i)d.points.push(['','','']);d.points[i][j]=r.value;}else{const n=d.processRoutes.nodes[r.index];if(r.scope==='node')n.values[r.key]=r.value;else if(r.scope==='nodeNote')n.notes[r.key]=r.value;else if(r.scope==='equipment'){n.review.equipment||={version:1,inputs:{},sections:{}};n.review.equipment.inputs[r.key]=r.value;}else{n.review.values||={};n.review.values[r.key]=r.value;}}}
+ for(const r of chosen){if(r.scope==='global')d.values[r.key]=r.value;else if(r.scope==='note')d.notes[r.key]=r.value;else if(r.scope==='point'){const[i,j]=r.key.split('-').map(Number);while(d.points.length<=i)d.points.push(['','','']);d.points[i][j]=r.value;}else{const n=d.processRoutes.nodes[r.index];if(r.scope==='node')n.values[r.key]=r.value;else if(r.scope==='nodeNote')n.notes[r.key]=r.value;else if(r.scope==='equipment'){n.review.equipment||={version:1,inputs:{},sections:{}};n.review.equipment.inputs[r.key]=r.value;}else{n.review.values||={};n.review.values[r.key]=r.value;if(r.key==='pipeDetails'){delete n.review.casePipes;delete n.review.casePipeAuto;}if(n.review.caseLinks)n.review.caseLinks=caseLinkKeys(n.review.caseLinks).filter(k=>k!==r.key);}}}
+ // Restore a saved link only when the user selected that target and its
+ // current dependencies reproduce the saved value. Partial/edited imports must
+ // not turn a manual value into a different computed value.
+ for(const saved of analysis.savedCaseLinks||[]){const index=analysis.native?saved.index:preview.targetIndex,n=d.processRoutes.nodes[index];if(!n||!['卷式纳滤','卷式反渗透'].includes(n.type))continue;
+  const complete=preview.rows.filter(r=>r.index===index&&r.valid&&['node','nodeNote','review'].includes(r.scope)).every(r=>selectedIds.includes(r.id)),candidates=caseLinkKeys(saved.keys).filter(key=>chosen.some(r=>r.index===index&&r.scope==='review'&&r.key===key)||complete&&!n.review.values?.[key]),plan=deriveCaseWorkflow({...d.values,...n.values,...moduleConditions(n,d.values,d.notes).values},n.review.values||{},candidates);
+  const restored=candidates.filter(key=>plan.proposals[key]!==undefined?plan.proposals[key]===n.review.values?.[key]:complete&&!n.review.values?.[key]);if(restored.length)n.review.caseLinks=caseLinkKeys([...(n.review.caseLinks||[]),...restored]);
+ }
+ for(const saved of analysis.savedPipingOrigins||[]){const index=analysis.native?saved.index:preview.targetIndex,n=d.processRoutes.nodes[index];if(!n||!['卷式纳滤','卷式反渗透'].includes(n.type))continue;
+  const selected=chosen.some(r=>r.index===index&&r.scope==='review'&&r.key==='pipeDetails'),complete=preview.rows.filter(r=>r.index===index&&r.valid&&['node','nodeNote','review'].includes(r.scope)).every(r=>selectedIds.includes(r.id));
+  if(!selected&&!(complete&&!n.review.values?.pipeDetails))continue;
+  const current=normalizePiping(n.review.values?.pipeDetails);n.review.casePipes=(saved.pipes||[]).filter(p=>current.pipes.some(c=>JSON.stringify(c)===JSON.stringify(p)));n.review.casePipeAuto=saved.enabled===true;
+ }
  d.tab='project';return normalizeStepOne(d);
 }
 
@@ -184,7 +277,7 @@ export async function exportStepOneFile(input,kind){
  const refs=new Map(),rowMeta=[];
  const add=(scope,key,index,type,f,value,note='')=>{let typed=f?.type==='number'&&value?.trim()!==''&&Number.isFinite(Number(value))?Number(value):value||null;if(f?.type==='date'&&/^\d{4}-\d{2}-\d{2}$/.test(value||''))typed=Date.parse(value+'T00:00:00Z')/86400000+25569;if(f?.checklist&&value){const c=JSON.parse(value);typed=c.selected.join('；')+(c.notes?'\n补充说明：'+c.notes:'');}const row=data.addRow([groups[f?.group]||scope,index>=0?index+1:null,type||null,f?.label||key,f?.unit||null,typed,note||null,scope+':'+key]);row.getCell(6).numFmt=f?.type==='number'?'0.0':f?.type==='date'?'yyyy-mm-dd':'@';const r=ref(data.name,'F'+row.number);refs.set([scope,index,key].join(':'),r);rowMeta.push({scope,key,index,type,f,row});return r;};
  for(const f of globals){if(f.cell==='F5'||moduleScopedKeys.has(f.cell))continue;add('global',f.cell,-1,'',f,d.values[f.cell]);if(nonempty(d.notes[f.cell]))add('note',f.cell,-1,'',{label:f.label+'备注',group:f.group},d.notes[f.cell]);if(nonempty(d.notes[f.cell+'Other']))add('note',f.cell+'Other',-1,'',{label:f.label+'其他备注',group:f.group},d.notes[f.cell+'Other']);}
- const nodes=active(d);nodes.forEach((n,i)=>{for(const field of moduleFields(n.type)){const f={...field,unit:field.unit||({deviceCount:'台',designCapacity:'m³/h'}[field.cell]||'')};add('node',f.cell,i,n.type,f,moduleScopedKeys.has(f.cell)?moduleConditions(n,d.values,d.notes).values[f.cell]:n.values[f.cell]);};for(const[k,v]of Object.entries({...n.notes,...moduleConditions(n,d.values,d.notes).notes}))if(nonempty(v))add('nodeNote',k,i,n.type,{label:(moduleFields(n.type).find(f=>f.cell===k)?.label||k)+'备注'},v);if(['卷式纳滤','卷式反渗透'].includes(n.type))for(const k of coilReviewKeys)add('review',k,i,n.type,{label:reviewLabel(k),unit:reviewUnit(k),type:otherEquipmentSpec(k)?.type||(/(?:Model|Material|Brand|Name|Source)$|^(arrangementNote|designBasis)$/.test(k)?'text':'number')},n.review?.values?.[k]);if(n.type==='中空超滤')for(const[k,v]of Object.entries(n.review?.equipment?.inputs||{})){const f=equipmentSpec(k);if(f)add('equipment',k,i,n.type,f,v);}});
+ const nodes=active(d);nodes.forEach((n,i)=>{for(const field of moduleFields(n.type)){const f={...field,unit:field.unit||({deviceCount:'台',designCapacity:'m³/h'}[field.cell]||'')};add('node',f.cell,i,n.type,f,moduleScopedKeys.has(f.cell)?moduleConditions(n,d.values,d.notes).values[f.cell]:n.values[f.cell]);};for(const[k,v]of Object.entries({...n.notes,...moduleConditions(n,d.values,d.notes).notes}))if(nonempty(v))add('nodeNote',k,i,n.type,{label:(moduleFields(n.type).find(f=>f.cell===k)?.label||k)+'备注'},v);if(['卷式纳滤','卷式反渗透'].includes(n.type))for(const k of coilReviewKeys.filter(k=>!k.startsWith('sel_')))add('review',k,i,n.type,{label:reviewLabel(k),unit:reviewUnit(k),type:reviewInputSpec(k)?.type||selectionFields.find(f=>f.key===k)?.type||(selectionFieldKeys.includes(k)?'text':otherEquipmentSpec(k)?.type||(/(?:Model|Material|Brand|Name|Source|Connection|ConnectionNote)$|^(arrangementNote|designBasis)$/.test(k)?'text':'number'))},n.review?.values?.[k]);for(const f of guidelineFields(n.type))add('review',f.key,i,n.type,{...f,type:f.type||'text'},n.review?.values?.[f.key]);if(n.type==='中空超滤')for(const[k,v]of Object.entries(n.review?.equipment?.inputs||{})){const f=equipmentSpec(k);if(f)add('equipment',k,i,n.type,f,v);}});
  d.points.forEach((p,i)=>{if(p.some(nonempty))p.forEach((v,j)=>add('point',i+'-'+j,-1,'',{label:`实验点位${i+1} ${['浓缩倍数','通量','压力'][j]}`,type:'number',unit:['倍','LMH','bar'][j]},v));});
  const title=(s,text)=>{const row=s.addRow([text]);s.mergeCells(row.number,1,row.number,4);row.font={name:'Microsoft YaHei',size:16,bold:true,color:{argb:'FF183747'}};row.height=30;};
  const heading=(s,text)=>{const row=s.addRow([text]);s.mergeCells(row.number,1,row.number,4);row.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFE7F7FB'}};row.font={name:'Microsoft YaHei',size:11,bold:true};row.height=24;};

@@ -8,11 +8,25 @@ const channels=[
  {code:'Y4',tokens:['Y4'],mil:'65',f:[17,32],c:[20,38],micron:'100'},
  {code:'Y5',tokens:['Y5'],mil:'80',f:[24,45],c:[29,55],micron:'180'}
 ];
+export function coilHydraulicOptions(){return channels.flatMap(c=>['f','c'].map(form=>({channel:c.code,mil:c.mil,geometry:form==='f'?'8040F':'8040C/8038C',recommended:c[form][0],maximum:c[form][1],filterMicron:c.micron})));}
 export function coilModelSelection(model=''){
- const text=String(model).trim().toUpperCase(),tokens=text.split(/[-_\s]+/),matches=channels.filter(c=>c.tokens.some(t=>tokens.includes(t)));
+ // Match the original Excel formula's explicit dash, underscore and ASCII-space
+ // delimiters. Formatting controls or Unicode spaces cannot supply a channel.
+ const text=String(model).toUpperCase(),tokens=text.split(/[-_ ]+/),matches=channels.filter(c=>c.tokens.some(t=>tokens.includes(t)));
  const channel=matches.length===1?matches[0]:null,flat=/8040F|BT8042|BT8035/.test(text),cylinder=/8040C|8038C/.test(text),form=flat===cylinder?null:flat?'f':'c';
  const flow=channel&&form?channel[form]:null;
  return {channel:channel?.code??null,mil:channel?.mil??null,form:form==='f'?'8040F（含准则指定ST系列）':form==='c'?'8040C/8038C':null,recommended:flow?.[0]??null,maximum:flow?.[1]??null,filterMicron:channel?.micron??null,source:coilSelectionSource,engineeringSelected:false};
+}
+// J46 is independently editable. The high-crossflow table supplies a proposal
+// only for a matching hydraulic specification; it never changes the project model.
+export function shellFlowRating(model, review={}) {
+ const parsed=coilModelSelection(model);
+ const geometry=parsed.form?.startsWith('8040F')?'8040F':parsed.form?'8040C/8038C':null;
+ if((geometry&&review.selectionGeometry&&review.selectionGeometry!==geometry)||
+    (parsed.channel&&review.selectionChannel&&review.selectionChannel!==parsed.channel))return null;
+ if(parsed.recommended!==null)return parsed;
+ if(String(model??'').trim()!=='8040'||review.selectionApplication!=='工业物料')return null;
+ return coilHydraulicOptions().find(row=>row.geometry===review.selectionGeometry&&row.channel===review.selectionChannel)??null;
 }
 // A required interval admits an explicitly stated precision inside its bounds.
 // This only compares the documented micron requirement, not a vendor's rating.
@@ -30,4 +44,53 @@ export function coilLoopFormula(reference){
  const flat=`OR(ISNUMBER(SEARCH("8040F",${reference})),ISNUMBER(SEARCH("BT8042",${reference})),ISNUMBER(SEARCH("BT8035",${reference})))`,cylinder=`OR(ISNUMBER(SEARCH("8040C",${reference})),ISNUMBER(SEARCH("8038C",${reference})))`;
  const choose=form=>channels.reduceRight((tail,c,i)=>`IF(${group[i]},${c[form][0]},${tail})`,'""');
  return `IF(AND((${sum})=1,${flat}<>${cylinder}),IF(${flat},${choose('f')},${choose('c')}),"")`;
+}
+
+// Reference codes may size channels but cannot attest separation performance.
+export function coilProductSpec(values,review){
+ const product=String(review.sel_product||'').trim();
+ const reference=String(values.F10||'').trim();
+ if(product&&review.sel_manufacturerVersion?.trim()&&review.sel_basis?.trim()&&review.sel_materialConditions?.trim()&&(!reference||product.toUpperCase()===reference.toUpperCase()))return product;
+ return '膜芯型号待确认';
+}
+
+// Compare a production duty with the published high-crossflow table. An exact
+// recommended flow ranks a candidate; it does not identify the membrane chemistry.
+export function coilChannelDuty(values, review, industrialGraph = false) {
+ const shape = coilModelSelection(values.F10);
+ const geometry = shape.form?.startsWith('8040F') ? '8040F' : shape.form ? '8040C/8038C' : null;
+ const family = String(values.F10 || '').match(/(?:^|[^0-9])(8040|8038)(?![0-9])/i)?.[1];
+ const allowed = review.selectionApplication ? review.selectionApplication === '工业物料' : industrialGraph;
+ const shells = Number(review.shellsA), pumpFlow = Number(review.pump3Flow);
+ const grouped = Number(review.groupsA) === 1 && Number(review.groupsB) === 0 &&
+  Number.isInteger(shells) && shells > 0 && shells === Number(review.shells) && pumpFlow > 0;
+ const calculated = grouped ? pumpFlow / shells : null;
+ const stated = Number(review.loopFlowA) > 0 ? Number(review.loopFlowA) : null;
+ const flow = stated ?? calculated;
+ const conflict = (stated !== null && calculated !== null && Math.abs(stated - calculated) > 0.05) ||
+  Boolean(geometry && review.selectionGeometry && geometry !== review.selectionGeometry) ||
+  Boolean(shape.channel && review.selectionChannel && shape.channel !== review.selectionChannel);
+ const options = coilHydraulicOptions().filter(c =>
+  (!(review.selectionGeometry || geometry) || c.geometry === (review.selectionGeometry || geometry)) &&
+  (!(review.selectionChannel || shape.channel) || c.channel === (review.selectionChannel || shape.channel)) &&
+  !(family === '8038' && c.geometry === '8040F'));
+ const multipleGroups = Number(review.groupsB)>0;
+ const applicable = !multipleGroups && allowed && Boolean(family || geometry || review.selectionGeometry) && flow > 0 && !conflict &&
+  review.sel_operationProfile !== '批次停机清洗无内循环';
+ const candidates = applicable ? options.filter(c => flow >= c.recommended && flow <= c.maximum) : [];
+ const exact = candidates.filter(c => Math.abs(flow - c.recommended) < 1e-8);
+ return {family,flow,calculated,stated,conflict,applicable,candidates,exact,source:coilSelectionSource.flow};
+}
+export function coilDesignSpec(values, review, duty) {
+ const selected = coilProductSpec(values, review);
+ if (selected !== '膜芯型号待确认') return selected;
+ const parts = [];
+ if (duty.family) parts.push(duty.family);
+ if (Number(values.F11) > 0) parts.push(Number(values.F11) + ' m²/支');
+ if (duty.exact.length) {
+  const describe = c => c.geometry + ' ' + (c.channel === 'V3/E3' ? 'V3（46 mil）或 E3（47 mil）' : c.channel+'（'+c.mil+' mil）');
+  parts.push('水力候选 '+duty.exact.map(describe).join('、'));
+ }
+ if (parts.length) parts.push(duty.conflict ? '流道工况有冲突；厂家型号待确认' : '流道及厂家型号待确认');
+ return parts.join('；') || selected;
 }

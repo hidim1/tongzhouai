@@ -18,7 +18,7 @@ export function sourceFreeWriting(job,snapshot){
  return !!(writingFormats&&!needsSources&&!job.editOnly&&!sources.length&&!hasEvidence&&onlyPlanning);
 }
 export function taskAuditToolDefinitions(job,definitions,snapshot){
- const excluded=new Set(['zhouzhi_generate_image','zhouzhi_convert_text','zhouzhi_export_pdf','zhouzhi_clarify','zhouzhi_edit_file','zhouzhi_edit_template','zhouzhi_edit_workbook','zhouzhi_project_memory','zhouzhi_preference','zhouzhi_task_plan','zhouzhi_document_design','zhouzhi_share_answer']);
+ const excluded=new Set(['zhouzhi_computer','zhouzhi_generate_image','zhouzhi_convert_text','zhouzhi_export_pdf','zhouzhi_clarify','zhouzhi_edit_file','zhouzhi_edit_template','zhouzhi_edit_workbook','zhouzhi_project_memory','zhouzhi_preference','zhouzhi_task_plan','zhouzhi_document_design','zhouzhi_share_answer']);
  const draftOnly=sourceFreeWriting(job,snapshot);
  // Source-free writing still receives the same independent semantic audit and
  // full requirements. It needs draft paging/calculation, not source discovery.

@@ -8,7 +8,7 @@ export const processModules=[
 ];
 export function parseEquipmentTag(tag){
  const m=String(tag||'').toUpperCase().match(/^([STBPHCEI])([0-9])([A-Z]{2,3})([0-9])([0-9A-Z])([0-9]{2})$/);
- if(!m||m[1]==='I'||!['VP','VB','VC','VG','VS','VR','SV','VE','PI','PIT','PT','TI','TT','TIT','FI','FT','FIT','LI','LT','LIT','TK','FB','PK','FC','HZ','FM','ST','ZN','SG','HE','LM'].includes(m[3]))return null;
+ if(!m||m[1]==='I'||!['VP','VB','VC','VG','VS','VR','SV','VE','PI','PIT','PT','TI','TT','TIT','FI','FT','FIT','LI','LT','LIT','CIT','YIT','DIT','NIT','ORP','TK','FB','PK','FC','HZ','FM','ST','ZN','SG','HE','LM'].includes(m[3]))return null;
  return{technology:m[1],system:m[2],type:m[3],section:m[4],group:m[5],serial:m[6],owner:m[2]==='0'?'customer':'supplier',module:processModules.find(s=>s.code===m[4])};
 }
 export function partModule(part){return processModules.find(m=>m.code===String(part.moduleCode??parseEquipmentTag(part.tag)?.section))||null;}

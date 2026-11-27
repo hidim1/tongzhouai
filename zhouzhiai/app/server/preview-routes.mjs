@@ -1,3 +1,7 @@
+import {stopCostWriteback} from './membrane-cost-writeback.mjs';
+import {stopSourceBackfill} from './membrane-source-backfill-routes.mjs';
+import {computerBroker} from './computer-control/runtime.mjs';
+import {isMember} from './member-policy.mjs';
 import {requireCurrentStepOne} from './membrane-step-one-routes.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -121,11 +125,12 @@ const imagePath=f=>f.preview&&/\.(png|jpe?g)$/i.test(f.preview)?f.preview:/\.(pn
 const imageInputs=files=>files.map(imagePath).filter(Boolean).slice(0,3);
 const fileContext = files => files.map(f=>({id:f.id,name:f.name,status:f.status,imageAttached:!!imagePath(f)&&imageInputs(files).includes(imagePath(f)),note:(f.parseNote||f.error||f.cadNote||'')+((f.text||'').length>30000?' 本文件文本超过本轮30000字符范围，未读取全部；不得宣称完整分析。':''),text:(f.text||'').slice(0,30000)}));
 export function installPreview(app) {
+  if(!isMember())computerBroker.bindJobs(()=>db.jobs);
   app.use((req,res,next)=>previewResourceAllowed(req,db)?next():res.status(403).json({error:'当前账号未获膜预算平台使用授权'}));
   installWorkflow(app,{db,save,runBridge,askAI,cancelAI,artifact,fileContext,imageInputs});
   const prepareWordDraft=async(f,options)=>{const p=await prepareReviewedWord(f.title,f.body,path.join(dir,'word-preflight',options.jobId),options);return {key:p.key,sourceSha256:p.sourceSha256,pdfSha256:p.pdfSha256,...p.check,reused:p.reused};};
   const library=createMaterialLibrary(path.join(dir,'material-library'));
-  const assistant=createAssistant({db,save,askAI,steerAI,cancelAI,pauseAI,artifact,artifactWordPair,fileContext,imageInputs,extractDocument,prepareWordDraft,searchMaterials:library.search,generateImage:(payload,cancelled)=>runBridge(payload,720000,{cancelled})});
+  const assistant=createAssistant({computer:!isMember()&&computerBroker.enabled?computerBroker:null,db,save,askAI,steerAI,cancelAI,pauseAI,artifact,artifactWordPair,fileContext,imageInputs,extractDocument,prepareWordDraft,searchMaterials:library.search,generateImage:(payload,cancelled)=>runBridge(payload,720000,{cancelled})});
   const materialSession=(req,res)=>{
    const s=db.sessions.find(item=>item.id===req.params.id&&!item.archivedAt);
    if(!s){res.status(404).json({error:'对话不存在'});return null;}
@@ -158,7 +163,7 @@ export function installPreview(app) {
   app.get('/api/preview/state',(req,res)=>{
     const hidden=new Set([...db.sessions,...store.projects].filter(x=>x.archivedAt).map(x=>x.id));
     const versions=db.versions.filter(v=>!hidden.has(v.projectId));
-    res.json({sessions:db.sessions.filter(s=>!s.archivedAt).map(s=>publicAssistantSession(s,cleanAssistantFile)),jobs:db.jobs.filter(j=>!hidden.has(j.sessionId)&&!hidden.has(j.projectId)).map(j=>({...publicAssistantJob(j),files:(j.files||[]).map(publicArtifact)})),versions:versions.map(v=>({...v,outputs:(v.outputs||[]).map(publicArtifact)})),images:db.images.filter(j=>versions.some(v=>v.id===j.versionId)).map(publicArtifact),archived:[...db.sessions.filter(s=>s.archivedAt).map(({id,name,archivedAt})=>({id,name,archivedAt,type:'sessions'})),...store.projects.filter(p=>p.archivedAt).map(({id,name,archivedAt})=>({id,name,archivedAt,type:'projects'}))],provider:providerStatus(),templates:templates.map(t=>({id:t.template_id,name:t.project_name,routes:t.route_tags,count:t.bom.rows.length})),localOnly:!SERVER});
+    res.json({aiConfigured:providerStatus().provider==='mikoto'&&providerStatus().hasKey,sessions:db.sessions.filter(s=>!s.archivedAt).map(s=>publicAssistantSession(s,cleanAssistantFile)),jobs:db.jobs.filter(j=>!hidden.has(j.sessionId)&&!hidden.has(j.projectId)).map(j=>({...publicAssistantJob(j),files:(j.files||[]).map(publicArtifact)})),versions:versions.map(v=>({...v,outputs:(v.outputs||[]).map(publicArtifact)})),images:db.images.filter(j=>versions.some(v=>v.id===j.versionId)).map(publicArtifact),archived:[...db.sessions.filter(s=>s.archivedAt).map(({id,name,archivedAt})=>({id,name,archivedAt,type:'sessions'})),...store.projects.filter(p=>p.archivedAt).map(({id,name,archivedAt})=>({id,name,archivedAt,type:'projects'}))],provider:providerStatus(),templates:templates.map(t=>({id:t.template_id,name:t.project_name,routes:t.route_tags,count:t.bom.rows.length})),localOnly:!SERVER});
   });
   app.post('/api/preview/image/check',async(req,res)=>res.json(await runBridge({action:'image-check'},50000)));
   app.delete('/api/preview/sessions/:id',(req,res)=>{const result=archiveItem(db.sessions.find(s=>s.id===req.params.id),db.jobs);save();res.json(result);});
@@ -170,7 +175,7 @@ export function installPreview(app) {
   });
   app.post('/api/preview/sessions',(req,res)=>{const s={id:uid('general'),name:String(req.body.name||'新对话').slice(0,50),interactionMode:interactionMode(req.body.interactionMode,'chat'),messages:[],files:[]};db.sessions.push(s);save();res.json(s);});
   app.patch('/api/preview/sessions/:id/mode',(req,res)=>res.json(assistant.setMode(req.params.id,req.body.interactionMode)));
-  app.post('/api/preview/jobs/:id/cancel',async(req,res)=>{const j=db.jobs.find(j=>j.id===req.params.id);if(!j)throw new Error('任务不存在');if(j.type==='general')return res.json(await assistant.stop(j.id));if(j.status!=='running')throw new Error('任务已经结束');j.status='cancelled';j.error='已手动停止';save();if(j.type==='bom-audit')await stopBomAudit(j.id);if(j.type==='flow-draft')await stopFlowDraft(j.id);await Promise.all([cancelAI(j.id),cancelAI(j.id+'-selection')]);res.json(publicAssistantJob(j));});
+  app.post('/api/preview/jobs/:id/cancel',async(req,res)=>{const j=db.jobs.find(j=>j.id===req.params.id);if(!j)throw new Error('任务不存在');if(j.type==='general')return res.json(await assistant.stop(j.id));if(j.status!=='running')throw new Error('任务已经结束');j.status='cancelled';j.error='已手动停止';save();if(j.type==='bom-audit')await stopBomAudit(j.id);if(j.type==='flow-draft')await stopFlowDraft(j.id);if(j.type==='source-backfill')await stopSourceBackfill(j.id);if(j.type==='cost-writeback')await stopCostWriteback(j.id);await Promise.all([cancelAI(j.id),cancelAI(j.id+'-selection')]);res.json(publicAssistantJob(j));});
   app.post('/api/preview/sessions/:id/files',(req,res,next)=>{const s=db.sessions.find(s=>s.id===req.params.id&&!s.archivedAt);if(!s)return res.status(404).json({error:'对话不存在'});if(interactionMode(s.interactionMode)==='chat')return res.status(400).json({error:'请先切换到工作模式，再添加资料'});next();},upload.array('files',12),async(req,res)=>{
     const s=db.sessions.find(s=>s.id===req.params.id&&!s.archivedAt);if(!s)throw new Error('会话不存在');
     if(!req.files?.length)return res.status(400).json({error:'请先选择要上传的资料。'});
@@ -181,6 +186,7 @@ export function installPreview(app) {
     }save();res.json(s.files.map(cleanAssistantFile));
   });
   app.post('/api/preview/sessions/:id/tasks',async(req,res)=>{
+    if(isMember()&&req.body.computerDeviceId)throw Object.assign(Error('仅管理员可使用电脑操控'),{status:403});
     const result=await assistant.submit(req.params.id,req.body);
     res.json({...result.job,receipt:result.receipt,notice:result.notice});
   });

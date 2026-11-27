@@ -1,4 +1,9 @@
+import {SOURCE_BACKFILL_REVISION} from './membrane-source-backfill-evidence.mjs';
+import {currentSourceBackfill,sourceBackfillReadback,retainedSourceAcceptance} from './membrane-source-backfill-store.mjs';
+import {projectDocumentFingerprint} from './membrane-project-document-version.mjs';
+import {buildProjectEquipment} from './membrane-project-equipment.mjs';
 import fs from 'node:fs';import path from 'node:path';import {randomUUID} from 'node:crypto';import multer from 'multer';
+import {verifyReferenceReadback} from './membrane-flow-reference-cad.mjs';
 import {engineeringKey,normalizeStepOne} from '../shared/membrane-step-one.mjs';
 import {getProject,projectDir} from './store.mjs';import {fingerprint,readDrawingEvidence} from './membrane-bom-evidence.mjs';
 const directory=p=>path.join(projectDir(p.id),'step-one','process-drawings');
@@ -6,17 +11,69 @@ function records(p){const file=path.join(directory(p),'index.json');return fs.ex
 const clean=(p,d)=>({id:d.id,name:d.name,size:d.size,sha256:d.sha256,createdAt:d.createdAt,source:'uploaded',url:`/api/preview/projects/${p.id}/process-drawing/${d.id}/original`});
 const error=(message,status=409)=>Object.assign(Error(message),{status});
 export function hasUploadedProcessDrawing(p){return records(p).length>0;}
+export function uploadedDrawingSource(p,id){const list=records(p),d=id?list.find(d=>d.id===id):list.at(-1);if(!d)throw error('请先上传工艺流程图',400);if(d.id!==list.at(-1)?.id)throw error('工艺流程图已更新，请使用当前上传版本');const file=path.join(directory(p),d.id+d.extension);return{...d,path:file,buffer:checkedFile(file,d.sha256,d.name).buffer};}
 function checkedFile(file,sha256,name){if(!fs.existsSync(file))throw error('已关联文件不存在，请重新上传或生成');const buffer=fs.readFileSync(file);if(fingerprint(buffer)!==sha256)throw error('已关联文件指纹变化，请重新上传或生成');return{buffer,originalname:name,size:buffer.length};}
-export function currentScaleDocument(p){
- const current=p.stepOneFiles?.exports?.filter(d=>d.kind==='scale'&&d.sourceRevision===(p.stepOne?.revision||0))||[];
- const active=p.stepOneFiles?.activeNodeId,nodes=p.stepOne?.draft?.processRoutes?.nodes||[],count=Number(p.stepOne?.draft?.values?.F5)||nodes.length;
- return (active&&nodes.slice(0,count).some(n=>n.id===active&&n.type)?current.filter(d=>d.nodeId===active):current).at(-1)||null;
+export function projectDocumentIsCurrent(p,d,expected=new Map()){
+ if(!d||!['proposal','scale'].includes(d.kind))return false;
+ // Legacy records without a fingerprint cannot be reused across revisions.
+ if(!d.fingerprint)return d.sourceRevision===(p.stepOne?.revision||0);
+ if(d.kind==='scale'&&p.stepOneSourceBackfills?.[d.nodeId]&&d.sourceRevision===p.stepOne?.revision){
+  const draft=normalizeStepOne(p.stepOne.draft),node=draft.processRoutes.nodes.find(n=>n.id===d.nodeId);
+  const prior=retainedSourceAcceptance(p,currentSourceBackfill(p,draft,node),SOURCE_BACKFILL_REVISION);
+  if(prior&&(prior.accepted.id===d.id||prior.root.id===d.id))return true;
+ }
+ const key=d.kind+':'+d.nodeId;
+ try{if(!expected.has(key)){
+  const draft=normalizeStepOne(p.stepOne.draft),count=Number(draft.values.F5)||draft.processRoutes.nodes.length,node=draft.processRoutes.nodes.slice(0,count).find(n=>n.id===d.nodeId&&n.type);if(!node)return false;
+  const templateHash=fingerprint(fs.readFileSync(new URL('./templates/membrane-step-one/'+d.kind+'.xlsx',import.meta.url))),ledger=buildProjectEquipment(draft,node,p.projectEquipmentPricing,currentSourceBackfill(p,draft,node)),requests=draft.processRoutes.nodes.filter(n=>n.type).length===1?[node.id,null]:[node.id];
+  expected.set(key,new Set(requests.map(nodeId=>projectDocumentFingerprint({kind:d.kind,draft,templateHash,nodeId,ledger}))));
+ }return expected.get(key).has(d.fingerprint);}catch{return false;}
 }
-export function projectDrawingState(p,db){const uploads=records(p),latest=uploads.at(-1),scale=currentScaleDocument(p),generated=scale?db.jobs.filter(j=>j.projectId===p.id&&j.type==='flow-draft'&&j.status==='completed'&&j.sources?.scale?.sha256===scale.sha256&&j.files?.some(f=>f.key==='drawing.dwg')).at(-1):null;return{uploaded:!!latest,uploads:uploads.map(d=>clean(p,d)),drawing:latest?clean(p,latest):generated?{id:generated.id,flowDraftId:generated.id,source:'generated',name:'工艺流程图初稿.dwg',sha256:generated.files.find(f=>f.key==='drawing.dwg').sha256}:null,scale:scale?{id:scale.id,name:'规模计算表.xlsx',sourceRevision:scale.sourceRevision,nodeId:scale.nodeId,sha256:scale.sha256}:null};}
-export function resolveProjectBomFiles(p,db,body){if(!p.stepOne||p.stepOne.confirmedHash!==fingerprint(Buffer.from(engineeringKey(normalizeStepOne(p.stepOne.draft)))))throw error('步骤一已修改，请先保存并确认');if(typeof body.scaleDocumentId!=='string')throw error('请先在步骤一生成规模计算表');const scale=p.stepOneFiles?.exports?.find(d=>d.id===body.scaleDocumentId&&d.kind==='scale');if(!scale)throw error('本项目规模计算表不存在',404);if(scale.sourceRevision!==(p.stepOne?.revision||0))throw error('步骤一已修改，请重新确认并生成规模计算表');const sources={scale:checkedFile(scale.path,scale.sha256,'规模计算表.xlsx')};
+// Cost confirmation revises the purchased list. Generated CAD keeps the design
+// identity of the immutable scale export from which that list was derived.
+export function designScaleForDrawing(project, scale) {
+ if (!scale.costWriteback) return scale;
+ const root = project.stepOneFiles?.exports?.find(doc =>
+  doc.kind === 'scale' && !doc.costWriteback && doc.nodeId === scale.nodeId &&
+  doc.fingerprint === scale.fingerprint && doc.sha256 === scale.costWriteback.rootScaleSha256);
+ if (!root || !projectDocumentIsCurrent(project, root)) {
+  throw error('已确认清单对应的原设计规模表缺失或已过期，请重新核对来源');
+ }
+ return root;
+}
+export function currentScaleDocument(p){
+ const documents=p.stepOneFiles?.exports?.filter(d=>d.kind==='scale')||[],active=p.stepOneFiles?.activeNodeId,nodes=p.stepOne?.draft?.processRoutes?.nodes||[],count=Number(p.stepOne?.draft?.values?.F5)||nodes.length,expected=new Map();
+ const selected=active&&nodes.slice(0,count).some(n=>n.id===active&&n.type)?documents.filter(d=>d.nodeId===active):documents;
+ const current=selected.filter(d=>projectDocumentIsCurrent(p,d,expected));return current.find(d=>d.id===p.stepOneFiles?.activeScaleDocumentId)||current.at(-1)||null;
+}
+
+export function projectDrawingState(p,db){const uploads=records(p),latest=uploads.at(-1),scale=currentScaleDocument(p),generated=scale?db.jobs.filter(j=>j.projectId===p.id&&j.type==='flow-draft'&&j.status==='completed'&&[scale.sha256,scale.costWriteback?.rootScaleSha256].includes(j.sources?.scale?.sha256)&&j.files?.some(f=>f.key==='drawing.dwg')).at(-1):null;return{projectRevision:p.stepOne?.revision||0,uploaded:!!latest,uploads:uploads.map(d=>clean(p,d)),drawing:latest?clean(p,latest):generated?{id:generated.id,flowDraftId:generated.id,source:'generated',name:'工艺流程图初稿.dwg',sha256:generated.files.find(f=>f.key==='drawing.dwg').sha256}:null,scale:scale?{id:scale.id,name:'规模计算表.xlsx',sourceRevision:scale.sourceRevision,nodeId:scale.nodeId,sha256:scale.sha256,acceptedFromSha256:scale.costWriteback?.rootScaleSha256||null}:null};}
+// Reuse only the actual native reopen output of this exact generated DWG.
+// Uploaded drawings and legacy jobs without a complete receipt keep the normal
+// native conversion path; an advertised file with a bad hash never falls back.
+function verifiedFlowReadback(p,j,dwg){
+ const dx=j.files?.find(f=>f.key==='drawing.dxf'),rp=j.files?.find(f=>f.key==='report.json');if(!dx||!rp)return null;
+ const dir=path.join(projectDir(p.id),'flow-drafts',j.id),report=JSON.parse(checkedFile(path.join(dir,rp.key),rp.sha256,rp.name).buffer);
+ if(!report.readback?.passed)return null;
+ const dxf=checkedFile(path.join(dir,dx.key),dx.sha256,dx.name).buffer;
+ if(report.readback.dxfSha256!==dx.sha256||report.sourceHashes?.scale!==j.sources.scale.sha256||report.sourceHashes?.proposal!==j.sources.proposal?.sha256)throw error('已生成图纸的回读版本不一致，请重新生成');
+ const file=path.join(dir,'receipts.jsonl');if(!fs.existsSync(file))return null;
+ const receipts=fs.readFileSync(file,'utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line)),create=receipts.find(r=>r.operation==='native_cad_create'),read=receipts.find(r=>r.operation==='native_dwg_readback');
+ if(!create||!read)return null;
+ if(create.artifacts?.['drawing.dwg']?.sha256!==fingerprint(dwg.buffer)||!read.passed||read.dxfSha256!==dx.sha256||!/^cad-[a-f0-9-]{36}$/.test(read.jobId||''))throw error('已生成图纸的本机回读来源不一致，请重新生成');
+ const manifest=JSON.parse(fs.readFileSync(path.join(dir,'manifest.json'),'utf8')),check=verifyReferenceReadback(dxf,manifest);
+ if(!check.passed||check.dxfSha256!==dx.sha256)throw error('已生成图纸回读核对失败，请重新生成');
+ return{buffer:dxf,flowDraftId:j.id,nativeJobId:read.jobId,originalDwgSha256:fingerprint(dwg.buffer),dxfSha256:dx.sha256,verified:check};
+}
+export function resolveProjectBomFiles(p,db,body){const sourceDraft=normalizeStepOne(p.stepOne?.draft||{}),sourceDocument=p.stepOneFiles?.exports?.find(d=>d.id===body.scaleDocumentId),sourceNode=sourceDraft.processRoutes.nodes.find(n=>n.id===sourceDocument?.nodeId),reconstruction=sourceNode?currentSourceBackfill(p,sourceDraft,sourceNode):null;if(!reconstruction&&(!p.stepOne||p.stepOne.confirmedHash!==fingerprint(Buffer.from(engineeringKey(sourceDraft)))))throw error('步骤一已修改，请先保存并确认');if(typeof body.scaleDocumentId!=='string')throw error('请先在步骤一生成规模计算表');const scale=p.stepOneFiles?.exports?.find(d=>d.id===body.scaleDocumentId&&d.kind==='scale');if(!scale)throw error('本项目规模计算表不存在',404);if(!projectDocumentIsCurrent(p,scale))throw error('步骤一已修改，请重新确认并生成规模计算表');const sources={scale:checkedFile(scale.path,scale.sha256,'规模计算表.xlsx')};
  const uploaded=records(p).at(-1);
- if(uploaded){if(body.drawingDocumentId!==uploaded.id||body.flowDraftId)throw error('本项目已上传流程图，请使用步骤一当前上传的图纸');sources.drawing=checkedFile(path.join(directory(p),uploaded.id+uploaded.extension),uploaded.sha256,uploaded.name);}
- else {if(body.drawingDocumentId||typeof body.flowDraftId!=='string')throw error('请先上传或生成工艺流程图');const j=db.jobs.find(j=>j.id===body.flowDraftId&&j.projectId===p.id&&j.type==='flow-draft'&&j.status==='completed'),f=j?.files?.find(f=>f.key==='drawing.dwg');if(!f)throw error('本项目已完成的工艺流程图不存在',404);if(j.sources.scale.sha256!==scale.sha256)throw error('流程图与当前规模表版本不一致，请重新生成流程图');sources.drawing=checkedFile(path.join(projectDir(p.id),'flow-drafts',j.id,f.key),f.sha256,f.name);}
+ if(uploaded){if(body.drawingDocumentId!==uploaded.id||body.flowDraftId)throw error('本项目已上传流程图，请使用步骤一当前上传的图纸');sources.drawing=checkedFile(path.join(directory(p),uploaded.id+uploaded.extension),uploaded.sha256,uploaded.name);if(reconstruction&&uploaded.sha256===reconstruction.sources.drawingSha256&&uploaded.extension==='.dwg')sources.drawing.nativeReadback=sourceBackfillReadback(p,reconstruction);}
+ else {if(body.drawingDocumentId||typeof body.flowDraftId!=='string')throw error('请先上传或生成工艺流程图');const j=db.jobs.find(j=>j.id===body.flowDraftId&&j.projectId===p.id&&j.type==='flow-draft'&&j.status==='completed'),f=j?.files?.find(f=>f.key==='drawing.dwg');if(!f)throw error('本项目已完成的工艺流程图不存在',404);if(![scale.sha256,scale.costWriteback?.rootScaleSha256].includes(j.sources.scale.sha256))throw error('流程图与当前规模表版本不一致，请重新生成流程图');sources.drawing=checkedFile(path.join(projectDir(p.id),'flow-drafts',j.id,f.key),f.sha256,f.name);sources.drawing.nativeReadback=verifiedFlowReadback(p,j,sources.drawing);
+  if (scale.costWriteback && j.sources.scale.sha256 === scale.costWriteback.rootScaleSha256) {
+   const root = designScaleForDrawing(p, scale);
+   sources.scale.designBuffer = checkedFile(root.path, root.sha256, root.name).buffer;
+  }
+ }
  return sources;
 }
 export function installProjectDrawing(app,{db,idle}){const base='/api/preview/projects/:id/process-drawing',upload=multer({storage:multer.memoryStorage(),limits:{fileSize:30*1024*1024,files:1,fields:0,parts:1}}).single('file');

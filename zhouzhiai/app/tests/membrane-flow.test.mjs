@@ -6,7 +6,7 @@ for(const kind of ['proposal','scale'])inputs[kind]=(await fillStepOneTemplate(f
 const e=await readFlowSources(inputs.proposal,inputs.scale,'scale',keys),answer=e=>({application:'industrial-material',mode:'batch-one-loop',cipPump:'shared-feed',tankRole:'cip',sourceIds:e.facts.filter(f=>f.document==='scale'&&f.usable).map(f=>f.id),ruleIds:['SCOPE','MODES','GUARD','CIPFILTER','BACKFLOW','TAGS','VERSIONS'],questions:['泵型号、功率、管径、膜壳透析口及清洗压力待工程核实，不采用例图值']});
 test('原模板导出与公式计数：不增表，保留样式与原始图片',async()=>{
  const f=e.facts.find(f=>f.key==='pump3Count');assert.equal(f.value,'1');assert.equal(f.formula,'K45');assert(f.dependencies.length===1);assert.equal(e.facts.find(f=>f.key==='shells').value,'4');assert(!JSON.stringify(e).includes('合成测试业主'));
- for(const kind of ['proposal','scale']){const a=await JSZip.loadAsync(fs.readFileSync(new URL('../server/templates/membrane-step-one/'+kind+'.xlsx',import.meta.url))),b=await JSZip.loadAsync(inputs[kind]);const before=await a.file('xl/styles.xml').async('string'),after=await b.file('xl/styles.xml').async('string');if(kind==='proposal')assert.equal(after,before);else{const styles=x=>[...x.match(/<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/)[1].matchAll(/<xf\b[^>]*(?:\/>|>[\s\S]*?<\/xf>)/g)].map(m=>m[0]);assert.deepEqual(styles(after).slice(0,styles(before).length),styles(before));assert.equal(styles(after).length,styles(before).length+2);}const names=async z=>[...(await z.file('xl/workbook.xml').async('string')).matchAll(/<sheet\b[^>]*name="([^"]+)"/g)].map(m=>m[1]);assert.deepEqual(await names(b),await names(a));for(const p of Object.keys(a.files).filter(x=>/^xl\/media\//.test(x)&&!a.files[x].dir))assert.deepEqual(await b.file(p).async('nodebuffer'),await a.file(p).async('nodebuffer'));}
+ for(const kind of ['proposal','scale']){const a=await JSZip.loadAsync(fs.readFileSync(new URL('../server/templates/membrane-step-one/'+kind+'.xlsx',import.meta.url))),b=await JSZip.loadAsync(inputs[kind]);const before=await a.file('xl/styles.xml').async('string'),after=await b.file('xl/styles.xml').async('string');if(kind==='proposal')assert.equal(after,before);else{const styles=x=>[...x.match(/<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/)[1].matchAll(/<xf\b[^>]*(?:\/>|>[\s\S]*?<\/xf>)/g)].map(m=>m[0]);assert.deepEqual(styles(after).slice(0,styles(before).length),styles(before));assert.equal(styles(after).length,styles(before).length+3);}const names=async z=>[...(await z.file('xl/workbook.xml').async('string')).matchAll(/<sheet\b[^>]*name="([^"]+)"/g)].map(m=>m[1]);assert.deepEqual(await names(b),await names(a));for(const p of Object.keys(a.files).filter(x=>/^xl\/media\//.test(x)&&!a.files[x].dir))assert.deepEqual(await b.file(p).async('nodebuffer'),await a.file(p).async('nodebuffer'));}
 });
 test('AI必须实际读两表和设计资料，模式或配置不明确时拒绝套图',async()=>{
  await assert.rejects(planReferenceWithAI({id:'no-read',evidence:e,askAI:async()=>answer(e)}),/读取回执/);const missingSource=structuredClone(answer(e));missingSource.sourceIds=missingSource.sourceIds.filter(id=>id!==e.facts.find(f=>f.document===e.primary&&f.key==='C8').id);assert.throws(()=>validateReferenceDecision(e,missingSource),/未引用配置判断/);const receipts=[];const g=await planReferenceWithAI({id:'read',evidence:e,askAI:async(_id,_p,_s,_i,_pr,_eff,o)=>{assert.equal(_s.properties.sourceIds.minItems,5);assert.equal(_s.properties.sourceIds.maxItems,5);assert.equal(_s.properties.sourceIds.items.enum.length,5);assert(_s.properties.sourceIds.items.enum.every(id=>e.facts.some(f=>f.id===id&&['C8','C9','labProcess','C24','C25'].includes(f.key))));await o.tools.execute('read_project_tables',{},'tables');await o.tools.execute('read_cad_design_reference',{},'rules');await o.tools.execute('read_engineering_audit',{},'audit');return answer(e);},onReceipt:r=>receipts.push(r)});assert.equal(g.decision.budget.shells,4);assert.equal(receipts.filter(r=>r.operation.startsWith('read_')).length,3);
@@ -44,3 +44,21 @@ test('原CAD符号与可编辑属性回读，任何符号、管线或位号改�
  const m=structuredClone(cad.manifest);m.inserts[0].attrs.TAG='S0TK999';assert.throws(()=>verifyReferenceReadback(cad.bytes,m));const b=Buffer.from(cad.bytes.toString().replace(/\n40\n3\.741422159265027\n/,'\n40\n9\n'));assert.notDeepEqual(b,cad.bytes);assert.throws(()=>verifyReferenceReadback(b,cad.manifest));
 });
 test.after(()=>fs.rmSync(data,{recursive:true,force:true}));
+
+test('不完整的工具回执只重试一次，两次读取不能合并作为设计依据',async()=>{
+ const tools=['read_project_tables','read_cad_design_reference','read_engineering_audit'];
+ async function exercise(secondRead) {
+  const ids=[], receipts=[];
+  const run=planReferenceWithAI({id:'receipt-test',evidence:e,onReceipt:r=>receipts.push(r),askAI:async(id,prompt,schema,items,progress,effort,opt)=>{
+   ids.push(id);
+   for(const name of ids.length===1?tools.slice(0,1):secondRead) await opt.tools.execute(name,{},id+'-'+name);
+   return answer(e);
+  }});
+  if(secondRead.length===3) assert.ok((await run).nodes.length);
+  else await assert.rejects(run,/实际读取回执/);
+  assert.deepEqual(ids,['receipt-test','receipt-test-reread']);
+  assert.deepEqual(receipts.filter(r=>r.operation==='ai_plan_retry_missing_reads').map(r=>r.missing),[tools.slice(1)]);
+ }
+ await exercise(tools);
+ await exercise(tools.slice(1));
+});

@@ -1,9 +1,15 @@
+import {projectFluxBasis} from './membrane-case-design.mjs';
+import {resolveCaseReview,caseLinkKeys} from './membrane-case-workflow.mjs';
+import {guidelineTypes,guidelineFields,guidelineInputIssues,evaluateGuidelineSelection} from './membrane-guideline-selection.mjs';
+import {selectionFieldKeys,selectionInputIssues} from './membrane-selection-engine.mjs';
+import {pumpConnectionOptions} from './membrane-pump-connection.mjs';
+import {cipSourceKeys,cipSourceInputIssues} from './membrane-flow-engineering.mjs';
 import {normalizePiping} from './membrane-piping.mjs';
 import {otherEquipmentSpec} from './membrane-bom.mjs';
 import {catalog} from './membrane-step-one-catalog.mjs';
 import {calculatePublicModule} from './membrane-step-one-public-math.mjs';
 import {equipmentLedger} from './membrane-equipment.mjs';
-export const moduleTypes=['多介质预处理','中空超滤','陶瓷超滤','卷式纳滤','卷式反渗透','螯合树脂','电渗析','双极膜','冷冻结晶','MBR','EDI','高密池','板框'];
+export const moduleTypes=['多介质预处理','中空超滤','陶瓷超滤','管式膜','DTRO','卷式纳滤','卷式反渗透','螯合树脂','电渗析','双极膜','冷冻结晶','MBR','EDI','高密池','板框'];
 const pages=['project','process','system','delivery'],labGroups=['introduction','feed','experiment','evaluation'];
 const fields=catalog.schema.fields,options=catalog.schema.options;
 const extra=[{cell:'deviceCount',label:'台数',type:'number',min:.1},{cell:'designCapacity',label:'设计处理量',type:'number',min:0},{cell:'processRequirement',label:'工艺要求与说明'}];
@@ -25,7 +31,7 @@ function scopedValues(specs,node={},values={},notes={}){
 }
 export const moduleMaterials=(node,values,notes)=>scopedValues(moduleMaterialFields,node,values,notes);
 export const moduleConditions=(node,values,notes)=>scopedValues(moduleScopedFields,node,values,notes);
-export function moduleFields(type){const profile=catalog.publicCatalog.profiles[type];return [...(profile?[{...extra[0],integer:true,min:1},...profile.fields]:[...extra.slice(0,1),...fields.filter(f=>f.group==='process'&&!f.auto),...extra.slice(1)]),...moduleScopedFields];}
+export function moduleFields(type){const profile=catalog.publicCatalog.profiles[type];return [...(profile?[{...extra[0],integer:true,min:1},...profile.fields]:[...extra.slice(0,1),...fields.filter(f=>f.group==='process'&&!f.auto),...extra.slice(1)]),...moduleScopedFields].map(f=>f.cell==='F11'&&['陶瓷超滤','管式膜','中空超滤'].includes(type)?{...f,preservePrecision:true}:f);}
 export function normalizeStepOne(input){
  if(!plain(input)||JSON.stringify(input).length>750000)error('步骤一数据格式无效或内容过大');
  const allowed=new Set([...fields.filter(f=>!f.auto).map(f=>f.cell),...options.map(([k])=>k)]);
@@ -35,7 +41,7 @@ export function normalizeStepOne(input){
  const cleanParameters=(v,type)=>strings(v,new Set(moduleFields(type).map(f=>f.cell)));
  const cleanNode=n=>{if(!plain(n)||!/^route-[a-f0-9-]{36}$/.test(n.id)||ids.has(n.id))error('流程节点标识无效或重复');ids.add(n.id);if(n.type!==''&&!moduleTypes.includes(n.type))error('工艺模块无效');
   const drafts={};if(plain(n.drafts))for(const[type,v]of Object.entries(n.drafts)){if(!moduleTypes.includes(type))continue;drafts[type]={values:cleanParameters(v.values,type),notes:strings(v.notes),review:review(v.review)};}
-  return{id:n.id,type:n.type,values:cleanParameters(n.values,n.type),notes:strings(n.notes),review:review(n.review),drafts};};
+  const clean={id:n.id,type:n.type,values:cleanParameters(n.values,n.type),notes:strings(n.notes),review:review(n.review),drafts};if(['卷式纳滤','卷式反渗透'].includes(clean.type))clean.review=resolveCaseReview({...values,...clean.values,...moduleConditions(clean,values,notes).values},clean.review,projectFluxBasis({values,points,processRoutes:{nodes}},clean));return clean;};
  const points=input.points??Array.from({length:5},()=>['','','']);if(!Array.isArray(points)||points.length>50||points.some(p=>!Array.isArray(p)||p.length!==3||p.some(x=>typeof x!=='string'||x.length>50)))error('实验点位格式无效');
  return {values,notes,points:structuredClone(points),tab:pages.includes(input.tab)?input.tab:'project',labOpen:input.labOpen===true,designReview:review(input.designReview),processRoutes:{version:2,nodes:nodes.map(cleanNode)}};
 }
@@ -56,7 +62,7 @@ export function coilReviewResults(computed,values={}){
  return {basis:['浓缩倍率','回收率'].includes(basis)?basis:null,area,membranes,rawShells:raw,recommendedShells:raw===null?null:Math.ceil(raw)};
 }
 // Only confirmed engineering inputs enter downstream generation; UI position/caches are not a new design revision.
-function reviewInputs(r){return {values:r?.values||{},equipmentInputs:r?.equipment?.inputs||{}};}
+function reviewInputs(r){const links=caseLinkKeys(r?.caseLinks);return {values:r?.values||{},equipmentInputs:r?.equipment?.inputs||{},...(r?.casePipeAuto===true?{casePipeAuto:true}:{}),...(links.length?{caseLinks:links}:{})};}
 const nodeFilled=v=>({...filled(v),...Object.fromEntries(Object.entries(v||{}).filter(([k,x])=>moduleScopedKeys.has(k)&&x===''))});
 const filled=v=>Object.fromEntries(Object.entries(v||{}).filter(([,x])=>typeof x==='string'&&x.trim()!==''));
 export function engineeringInputs(d){const count=Number(d.values.F5)||0;return {values:filled(d.values),notes:filled(d.notes),labOpen:d.labOpen,points:d.points.filter(p=>p.some(x=>x.trim())),designReview:reviewInputs(d.designReview),nodes:d.processRoutes.nodes.slice(0,count).map(n=>({id:n.id,type:n.type,values:nodeFilled(n.values),notes:nodeFilled(n.notes),review:reviewInputs(n.review)}))};}
@@ -83,9 +89,16 @@ export function stepOneIssues(d){
    if(!n.type){add(n.id,'请选择工艺模块','project');continue;}
    const profile=catalog.publicCatalog.profiles[n.type];
    const materials=moduleConditions(n,d.values,d.notes);
-   for(const f of moduleFields(n.type))check({...f,preservePrecision:moduleScopedKeys.has(f.cell)?false:!!profile},moduleScopedKeys.has(f.cell)?materials.values[f.cell]:n.values[f.cell],moduleScopedKeys.has(f.cell)?materials.notes:n.notes,n.id+'-'+f.cell,'process',moduleScopedKeys.has(f.cell)?!f.optional:true);
+   for(const f of moduleFields(n.type))check({...f,preservePrecision:moduleScopedKeys.has(f.cell)?false:!!profile||f.preservePrecision},moduleScopedKeys.has(f.cell)?materials.values[f.cell]:n.values[f.cell],moduleScopedKeys.has(f.cell)?materials.notes:n.notes,n.id+'-'+f.cell,'process',moduleScopedKeys.has(f.cell)?!f.optional:true);
+   for(const issue of guidelineInputIssues(n.type,n.review?.values||{}))add(n.id+'-'+issue.key,issue.message);
+   if(['卷式纳滤','卷式反渗透'].includes(n.type))for(const conflict of evaluateGuidelineSelection(n.type,{...n.values,...materials.values},n.review?.values||{},materials.notes).hardConflicts.filter(c=>c.id==='model-declaration-conflict'))add(n.id+'-sel_product',conflict.reason);
+   if(['卷式纳滤','卷式反渗透'].includes(n.type))for(const issue of selectionInputIssues(n.review?.values||{}))add(n.id+'-m-review-'+issue.key,issue.message);
+   if(['卷式纳滤','卷式反渗透'].includes(n.type))for(const issue of cipSourceInputIssues(n.review?.values||{}))add(n.id+'-m-review-'+issue.key,issue.message);
    if(['卷式纳滤','卷式反渗透'].includes(n.type))for(const[key,raw]of Object.entries(n.review?.values||{})){
     if(typeof raw!=='string'||!raw.trim())continue;
+    if(cipSourceKeys.includes(key))continue;
+    if(/^pump[0-6]CasingPressure$/.test(key)){const x=Number(raw);if(!Number.isFinite(x)||x<=0||Math.abs(x*10-Math.round(x*10))>1e-7)add(n.id+'-m-review-'+key,'泵壳所需耐压应为大于0的数，最多一位小数');continue;}
+    const connection=key.match(/^pump([0-6])Connection$/);if(connection){if(!pumpConnectionOptions.includes(raw))add(n.id+'-m-review-'+key,'请选择有效的泵连接形式');if(raw==='其他'&&!n.review.values[key+'Note']?.trim())add(n.id+'-m-review-'+key+'Note','请填写其他泵连接形式的说明');continue;}
     const bom=otherEquipmentSpec(key);if(bom){if(bom.suffix==='State'&&!bom.options.includes(raw))add(n.id+'-m-review-'+key,'请选择有效的配置确认状态');if(bom.type==='number'){const x=Number(raw);if(!Number.isFinite(x)||x<0||bom.integer&&!Number.isSafeInteger(x))add(n.id+'-m-review-'+key,'请核对配件数量或单价');}continue;}
     if(!/^pump[0-8](?:Count|Standby|Power|Flow|Head|Hours|Load|UnitPrice)$|^pipe(?:Feed|LoopA|LoopB|Makeup|Cleaning)(?:Parallel|DN|PN)$|^(?:annualDays|electricityPrice|dailyFeedVolume|dailyProductVolume)$/.test(key))continue;
     const number=Number(raw),integer=/Count$|Standby$|Parallel$/.test(key),positive=/Power$|DN$|PN$|^annualDays$/.test(key);
@@ -107,6 +120,6 @@ export function stepOneIssues(d){
 export function describeStepOne(d){
  const raw=engineeringInputs(d),describe=(values,specs)=>specs.filter(f=>values[f.cell]?.trim()).map(f=>({field:f.cell,label:f.label,value:values[f.cell],unit:f.unit||''}));
  return {schemaVersion:1,projectInputs:describe(raw.values,fields.filter(f=>!f.auto&&!['material','operation','clean'].includes(f.group))),optionalEquipment:options.filter(([k])=>raw.values[k]).map(([k,label])=>({label,value:raw.values[k],note:raw.notes[k]||''})),notes:raw.notes,experimentIncluded:raw.labOpen,experimentPoints:raw.points,
-  orderedModules:raw.nodes.map((n,i)=>({sequence:i+1,id:n.id,type:n.type,inputs:describe({...n.values,...moduleConditions(n,raw.values,raw.notes).values},moduleFields(n.type)),notes:{...n.notes,...moduleConditions(n,raw.values,raw.notes).notes},calculated:catalog.publicCatalog.profiles[n.type]?calculatePublicModule(catalog.publicCatalog.profiles[n.type].kind,n.values):pressureResults(n.values),...(['卷式纳滤','卷式反渗透'].includes(n.type)?{equipmentLedger:equipmentLedger({...raw.values,...n.values},{...raw.notes,...n.notes},n.review.values,n.id)}:{}),designReview:['中空超滤','卷式纳滤','卷式反渗透'].includes(n.type)?n.review:'待完善，未开展设计核对'})),
+  orderedModules:raw.nodes.map((n,i)=>({sequence:i+1,id:n.id,type:n.type,selectionReview:evaluateGuidelineSelection(n.type,{...n.values,...moduleConditions(n,raw.values,raw.notes).values},n.review?.values||{},{...n.notes,...moduleConditions(n,raw.values,raw.notes).notes}),inputs:describe({...n.values,...moduleConditions(n,raw.values,raw.notes).values},moduleFields(n.type)),notes:{...n.notes,...moduleConditions(n,raw.values,raw.notes).notes},calculated:catalog.publicCatalog.profiles[n.type]?calculatePublicModule(catalog.publicCatalog.profiles[n.type].kind,n.values):pressureResults(n.values),...(['卷式纳滤','卷式反渗透'].includes(n.type)?{equipmentLedger:equipmentLedger({...raw.values,...n.values},{...raw.notes,...n.notes},n.review.values,n.id)}:{}),designReview:['中空超滤','卷式纳滤','卷式反渗透'].includes(n.type)?n.review:'待完善，未开展设计核对'})),
   boundary:'浓缩倍率与回收率独立计算，不互相换算。公开资料模块仅作基础计算，待完善模块不得宣称已完成设备选型；无价格依据不形成成本结论。工艺数据需工程审核。'};
 }

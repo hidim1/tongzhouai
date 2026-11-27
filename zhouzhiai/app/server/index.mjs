@@ -1,3 +1,5 @@
+import {installComputerAgent,installAdminComputerRoutes} from './computer-control/routes.mjs';
+import {computerBroker} from './computer-control/runtime.mjs';
 import express from "express";
 import { installPreview, hasPreviewWork } from './preview-routes.mjs';
 import { previewAI,askAI,cancelAI } from './preview-ai.mjs';
@@ -36,7 +38,6 @@ import { createAccessGuard } from "./access.mjs";
 import {memberWorkspacePayload} from './member-permissions.mjs';
 import {installMemberGateway} from './member-gateway.mjs';
 import {knowledgeTips} from './knowledge-tips.mjs';
-import {desktopKnowledgeTips} from './knowledge-push.mjs';
 import {knowledgeSummary} from './knowledge-status.mjs';
 import {isMember,publicPayload,publicError,memberRouteAllowed} from './member-policy.mjs';
 import {installAdminMembersDemo} from './admin-members-demo.mjs';
@@ -56,6 +57,7 @@ const port = Number(process.env.PORT || 4318);
 let providerChanging = false;
 app.disable("x-powered-by");
 if (process.env.TONGZHOU_PUBLIC_ORIGIN) app.set("trust proxy", "loopback");
+installComputerAgent(app);
 const memberPool=installMemberGateway(app,{root:ROOT,data:DATA});
 app.use(createAccessGuard());
 if(isMember())app.use((req,res,next)=>{
@@ -102,10 +104,11 @@ const cleanFile = ({ path: _, text, tables, sheets, ...f }) => ({
   ...f,
   textPreview: (text || "").slice(0, 12000),
 });
+installAdminComputerRoutes(app);
 installPreview(app);
 const knowledgeDiagnosis=installKnowledgeDiagnosis(app,{dataDir:DATA,knowledgeDir:process.env.ZHOUZHI_KNOWLEDGE_DATA||DATA,ask:askAI,cancel:cancelAI});
 app.get('/api/knowledge/status',(_req,res)=>res.json(knowledgeSummary(DATA,{admin:!isMember()})));
-app.get('/api/knowledge/tips',(req,res)=>{try{res.json({tips:req.query.format==='2'?desktopKnowledgeTips(DATA):knowledgeTips(DATA)});}catch{res.status(503).json({tips:[],error:'知识提示暂时无法读取'});}});
+app.get('/api/knowledge/tips',(_req,res)=>{try{res.json({tips:knowledgeTips(DATA)});}catch{res.json({tips:[]});}});
 if(!isMember())installKnowledgeAI(app,{dataDir:DATA,ask:askAI,cancel:cancelAI,isAdmin:()=>!isMember()});
 const cleanProject = (p) => ({
   ...p,
@@ -127,6 +130,7 @@ app.get("/api/bootstrap", (req, res) =>
     server: SERVER,
     version: 'V1.0',
     role: isMember()?'member':'admin',
+    computerControl: !isMember()&&computerBroker.enabled,
     adminMembersEnabled:adminMembersPreview||adminMembersEnabled,
     username: isMember()?process.env.ZHOUZHI_MEMBER_USERNAME:undefined,
     brand: store.brand,

@@ -11,8 +11,7 @@ export async function prepareStepOneDownload(url,name,size,{fetch:request=global
  if(bytes.length<4||bytes[0]!==80||bytes[1]!==75||bytes[2]!==3||bytes[3]!==4||expected>0&&bytes.length!==expected||declared>0&&bytes.length!==declared)throw Error('文件传输不完整，请重新下载');
  if(bytes.length>30*1024*1024)throw Error('文件超过下载大小限制');
  const safeName=String(name||'舟知表格.xlsx').replace(/[\\/:*?"<>|\x00-\x1f\x7f]/g,'_');
- const objectUrl=urls.createObjectURL(new Blob([bytes],{type:xlsxType}));
- return {url:objectUrl,name:safeName,size:bytes.length,dispose:()=>urls.revokeObjectURL(objectUrl)};
+ return {url,name:safeName,size:bytes.length,dispose:()=>{}};
 }
 
 export function startStepOneDownload(file,document=globalThis.document){

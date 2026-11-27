@@ -9,7 +9,7 @@ export function writeCell(xml,cell,{formula,value}={}){
  const attrs=(old?.[1]||old?.[2]||' r="'+cell+'"').replace(/\s+t="[^"]*"/g,'');
  const body=formula?'<f>'+esc(formula)+'</f>':value===null||value===undefined||value===''?'':typeof value==='number'?'<v>'+value+'</v>':'<is><t xml:space="preserve">'+esc(value)+'</t></is>';
  const next='<c'+attrs+(!formula&&typeof value==='string'&&value!==''?' t="inlineStr"':'')+'>'+body+'</c>';
- if(old)return xml.replace(re,next);
+ if(old)return xml.replace(re,()=>next);
  const row=cell.match(/\d+$/)[0],pattern=new RegExp('(<row\\b[^>]*\\br="'+row+'"[^>]*>)([\\s\\S]*?)(<\\/row>)');
  const col=c=>[...c.match(/^[A-Z]+/)[0]].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0);
  if(!pattern.test(xml))throw Error('原表缺少联动位置：'+cell);

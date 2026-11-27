@@ -30,7 +30,7 @@ export function createCadService({root,token,binary=defaultCadBinary,profile=pat
    if(req.method==='GET'&&!match[2])return send(res,200,publicJob(j));
    if(req.method==='DELETE'&&!match[2]){if(['queued','running'].includes(j.status)){j.status='cancelled';j.completedAt=new Date().toISOString();save(j);controllers.get(j.id)?.abort();}return send(res,200,publicJob(j));}
    return send(res,404,{error:'接口不存在'});
-  }catch(e){if(!res.headersSent)send(res,e.status||500,{error:e.status?e.message:'图纸服务暂不可用',code:e.code||'CAD_UNAVAILABLE'});else res.destroy();}
+  }catch(e){const validStatus=Number.isInteger(e.status)&&e.status>=400&&e.status<=599;if(!res.headersSent)send(res,validStatus?e.status:500,{error:validStatus?e.message:'图纸服务暂不可用',code:e.code||'CAD_UNAVAILABLE'});else res.destroy();}
  });
  return{server,close(){stopping=true;for(const c of controllers.values())c.abort();server.close();}};
 }

@@ -1,0 +1,6 @@
+import {createCipheriv,createDecipheriv,createHash,randomBytes,constants,privateDecrypt,publicEncrypt} from 'node:crypto';
+export const digest=x=>createHash('sha256').update(x).digest('hex');
+export function seal(key,value,aad){const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);cipher.setAAD(Buffer.from(aad));const bytes=Buffer.concat([cipher.update(JSON.stringify(value)),cipher.final()]);return Buffer.concat([iv,cipher.getAuthTag(),bytes]).toString('base64');}
+export function unseal(key,packet,aad){if(typeof packet!=='string'||packet.length>7*1024*1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(packet))throw Error('控制消息无效');const b=Buffer.from(packet,'base64');if(b.length<29)throw Error('控制消息无效');const decipher=createDecipheriv('aes-256-gcm',key,b.subarray(0,12));decipher.setAAD(Buffer.from(aad));decipher.setAuthTag(b.subarray(12,28));return JSON.parse(Buffer.concat([decipher.update(b.subarray(28)),decipher.final()]).toString('utf8'));}
+export const openPair=(privateKey,packet)=>JSON.parse(privateDecrypt({key:privateKey,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},Buffer.from(packet,'base64')).toString('utf8'));
+export const encryptPair=(publicKey,value)=>publicEncrypt({key:publicKey,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},Buffer.from(JSON.stringify(value))).toString('base64');

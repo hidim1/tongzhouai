@@ -13,7 +13,7 @@
         "实体文件通过内容与版式检查"
       ],
       "resources": {
-        "SKILL.md": "ae48827021f4887d1b3400e4c5c021992db399744640a359df2b63f1f71a7328",
+        "SKILL.md": "f0eef1dd9cbfb48c5c0997063fe4bb5156a3ae98241703a4e519b8309c2cd78c",
         "references/editing.md": "046e1562b613e3e9ed2ccdd27a0f4534825fe5744eac98cb888a78acb0ec1b9d"
       }
     },
@@ -29,7 +29,7 @@
         "文件及公式经过真实检查"
       ],
       "resources": {
-        "SKILL.md": "9fee9c41710bd34256403d44df35a31b78c9a2905077b7d88267f62328d8956f",
+        "SKILL.md": "e842c81a90d66cf91326e4bbf08ef6ef21465ab1662b9cf3f6c543f7739bc0bc",
         "references/workbook.md": "f1836c16eddbd4232e5982ba09347c557d11c22903081d4bb80e1aee956fa590"
       }
     },
@@ -45,7 +45,7 @@
         "真实页面通过排版和内容检查"
       ],
       "resources": {
-        "SKILL.md": "057316c2d39b4532448b7b79e59946047d1fa7bdf49e2edcfa881ed661c09157",
+        "SKILL.md": "0584c5255a475e87eae945376aa8bf489793c415572ea82054c6b66fb1f4a914",
         "references/layout.md": "d21078d8519261748d3b4e1d7f4ddaa1129863c66fc1d5151b2c0d58790e1a09"
       }
     },
@@ -61,7 +61,7 @@
         "未知、矛盾与证据限制已解释"
       ],
       "resources": {
-        "SKILL.md": "afb986ca5b09956bae9c6f58dfc4e85e692bd0d0dd585937858888de37a84d9a",
+        "SKILL.md": "3596e44dfd322256eaa18234f4d9fc8b15e6f2f622248481dca018821b318750",
         "references/evidence.md": "486c983942f84b71424934c6e22d5ed2261479bf3729c2cb14cc7a75736e204b"
       }
     },
@@ -77,7 +77,7 @@
         "需要舟知形象时使用正式参考图"
       ],
       "resources": {
-        "SKILL.md": "8651a54898d591345456663c1e7f0ab428ff68a495f7081777830d6886183ca4",
+        "SKILL.md": "d8efca0d055b9b02966fcacddc298b80aec7134b44e53b9fc5acb7b0d2bb7606",
         "references/iterations.md": "f9906823287ba82d52a2c8be5b204586cd47ff236845124f7f7a5f626d922e31"
       }
     },
@@ -93,7 +93,7 @@
         "分析与原始资料能对应"
       ],
       "resources": {
-        "SKILL.md": "3c175c7e260215c8e6f96c4a8222bbc30bea1b6c5e5edcce19c9d53dd35c3bf4"
+        "SKILL.md": "ae2fac2002b5632c04842ef113330e2443a3dbbf4be74fac2d611f8ea5e4ab74"
       }
     },
     {
@@ -108,7 +108,22 @@
         "另存并保留原件及版本关系"
       ],
       "resources": {
-        "SKILL.md": "730e5aac42601a74040e04b1280c56b39e6ac3eb6b5b34e403db75bed6b93086"
+        "SKILL.md": "145dd6fde863fa172f5795ad646a72968012a22ed3b09ecc13e077c1f6174c35"
+      }
+    },
+    {
+      "name": "zhouzhi-computer-control",
+      "title": "电脑操控（管理员）",
+      "description": "在工作模式控制管理员明确选择并经本机授权的 Windows 电脑。",
+      "version": 1,
+      "kind": "computer",
+      "checks": [
+        "目标电脑与本轮选择一致",
+        "操作有本机真实回执",
+        "操作后再次观察核对结果"
+      ],
+      "resources": {
+        "SKILL.md": "7c9f83bc07967f24765d7661b467ea0f7123d4a5910243712acd012f99394f96"
       }
     }
   ]

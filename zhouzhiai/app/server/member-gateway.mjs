@@ -9,7 +9,6 @@ import {memberRouteAllowed} from './member-policy.mjs';
 import {scrollbarTheme} from './scrollbar-theme.mjs';
 import {deploymentOrigins,deploymentRequestOrigin} from './deployment-origins.mjs';
 import {knowledgeTips} from './knowledge-tips.mjs';
-import {desktopKnowledgeTips} from './knowledge-push.mjs';
 import {knowledgeSummary} from './knowledge-status.mjs';
 
 const html=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -91,7 +90,7 @@ export function installMemberGateway(app,{root,data,origin=process.env.TONGZHOU_
   // Fail closed. Member traffic never falls through into the legacy/admin workspace.
   if(req.path.startsWith('/api/')&&!memberRouteAllowed(req,user))return res.status(403).json({error:'当前账号无权执行此操作'});
   if(!['GET','HEAD'].includes(req.method)&&req.path.startsWith('/api/')&&(req.get('origin')!==requestOrigin||req.get('X-Tongzhou-Client')!=='workspace'))return res.status(403).json({error:'请求来源无效'});
-  if(req.path==='/api/knowledge/tips'&&['GET','HEAD'].includes(req.method)){try{return res.json({tips:req.query.format==='2'?desktopKnowledgeTips(data):knowledgeTips(data)});}catch{return res.status(503).json({tips:[],error:'知识提示暂时无法读取'});}}
+  if(req.path==='/api/knowledge/tips'&&['GET','HEAD'].includes(req.method)){try{return res.json({tips:knowledgeTips(data)});}catch{return res.json({tips:[]});}}
   if(req.path==='/api/knowledge/status'&&['GET','HEAD'].includes(req.method))return res.json(knowledgeSummary(data));
   try{
    const port=await pool.get(user),headers={...req.headers,host:`127.0.0.1:${port}`};delete headers.cookie;delete headers.origin;delete headers['x-zhouzhi-installation'];delete headers['x-tongzhou-session'];delete headers['x-forwarded-for'];delete headers['x-forwarded-host'];delete headers['x-forwarded-proto'];

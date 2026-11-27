@@ -37,8 +37,9 @@ const rows={
 };
 const fieldLabels={C20:'自控程度',C21:'现场触屏显示',C23:'电气柜资质（不是柜体数量）',F22:'外围管道材质',F23:'供料浓缩管路材质',F24:'高压管路材质',F25:'透析管路材质'};
 export function reviewProjectGap(entry,ledger){
- const n=Number(entry.key?.replace('cost-','')),spec=rows[n]||data('本项目尚无该项可核对的数量依据。',['提供本项目配置/数量依据及对应位号或资料版本'],'process'),parts=ledger.parts||[],context=ledger.context||{},available=[];
+ const n=Number(entry.key?.replace('cost-','')),spec=entry.requirementBasis?data(entry.requirementBasis,['核对本项目图纸、独立管路或测点及供货范围，确认实际数量'],'process'):rows[n]||data('本项目尚无该项可核对的数量依据。',['提供本项目配置/数量依据及对应位号或资料版本'],'process'),parts=ledger.parts||[],context=ledger.context||{},available=[];
  const add=(label,value,source)=>{if(value!==undefined&&value!==null&&value!=='')available.push({label,value,source});};
+ if(entry.requirementBasis)add('已明确的设计要求',entry.model,entry.requirementBasis);
  if([36,37,58,59,60,61,62].includes(n)){add('工艺泵',parts.filter(p=>p.type==='PK').length+'台（本图设计运行数量，不含未确认备用）','本项目实际部件明细');add('已选膜壳/设计膜芯',`${ledger.design?.shells??'待确认'}只 / ${ledger.design?.elements??'待确认'}支`,'本项目设计明细');}
  if(n===36)for(const k of ['F22','F23','F24','F25'])add(fieldLabels[k],context[k],'步骤一明确填写');
  if([58,59,60,61,62].includes(n))for(const k of ['C20','C21','C23'])add(fieldLabels[k],context[k],'步骤一明确填写');

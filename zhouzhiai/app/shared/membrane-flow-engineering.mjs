@@ -1,3 +1,4 @@
+export const sharedFeedCipKeys=['cipFlow','cipFeedHead'];
 export const engineeringFields=[
  ['basis','资料依据与版本','', 'text','说明'],
  ['cipFlow','清洗实际供液流量','m³/h','number','清洗水力'],
@@ -36,7 +37,21 @@ export const engineeringFields=[
  ['switchPressureLimit','已确认模式切换允许压力','bar','number','联锁'],
  ['interlockBasis','联锁表、失电位及试验依据版本','', 'text','联锁']
 ].map(([key,label,unit,type,group])=>({key,label,unit,type,group,signed:key==='npshStaticHead'}));
+// Reuse existing CIP input definitions for project/file sources; this does not
+// add form controls or include the separate electrical/interlock specialty.
+export const cipSourceFields=engineeringFields.filter(f=>f.group==='清洗水力'||f.key==='basis');
+export const cipSourceKeys=cipSourceFields.map(f=>f.key);
 export function normalizeEngineeringInputs(value={}){
  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!engineeringFields.some(f=>f.key===k)))throw Error('绘图核对参数包含未知字段');
  const out={};for(const f of engineeringFields){const v=value[f.key];if(v==null||v==='')continue;if(typeof v!=='string'||v.length>600)throw Error('核对参数格式无效：'+f.label);const s=v.trim();if(!s)continue;if(f.type==='number'&&(!(f.signed?/^-?\d+(?:\.\d+)?$/:/^\d+(?:\.\d+)?$/).test(s)||!Number.isFinite(+s)||Math.abs(+s)>1e7))throw Error('请填写有效非负数：'+f.label);if(f.type==='choice'&&!['已确认可以','已确认不可以','待确认'].includes(s))throw Error('请选择已知状态：'+f.label);out[f.key]=s;}return out;
+}
+
+export function cipSourceInputIssues(values={}){
+ const issues=[];
+ for(const f of cipSourceFields){const raw=values[f.key];if(raw===undefined||raw===null||raw==='')continue;
+  try{const value=normalizeEngineeringInputs({[f.key]:raw})[f.key];if(value===undefined)continue;
+   if(f.type==='number'){const n=Number(value),positive=['cipFlow','cipFeedHead','cipHoldUp'].includes(f.key);if((positive&&n<=0)||Math.abs(n*10-Math.round(n*10))>1e-7)throw Error('清洗工况'+(positive?'须为大于0的数，':'')+'最多一位小数');}
+  }catch(error){issues.push({key:f.key,message:error.message});}
+ }
+ return issues;
 }

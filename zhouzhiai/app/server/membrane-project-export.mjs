@@ -1,3 +1,7 @@
+import {costListIncludes} from './membrane-selected-cost-spec.mjs';
+import {writeHydraulicDesign} from './membrane-hydraulic-sheet.mjs';
+import {coilProductSpec} from '../shared/membrane-coil-selection.mjs';
+import {addCaseEstimateInline} from './membrane-step-one-basis.mjs';
 import {projectElectrical} from './membrane-project-electrical.mjs';
 import {expandSharedFormulas} from './membrane-shared-formulas.mjs';
 import {actualCostSheet,costWrapStyles} from './membrane-actual-cost-sheet.mjs';
@@ -5,16 +9,24 @@ import {writeProjectPackage} from './membrane-ledger-package.mjs';
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const decode=s=>String(s).replace(/&(?:amp|lt|gt|quot|apos);/g,c=>({'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&apos;':"'"}[c]));
 export async function projectEquipmentProjection(zip,paths,draft,node,ledger,kind){
+ // Retain every diagram node, while the embedded commercial ledger indexes
+ // only actual cost rows. Signal-only IDs keep the drawing audit traceable.
+ ledger.signalOnlyPartIds=ledger.entries.filter(entry=>!costListIncludes(entry)).flatMap(entry=>entry.partIds);
+ ledger.entries=ledger.entries.filter(costListIncludes);
  const main=kind==='scale'?'规模计算表':'压力驱动膜开发建议书',cache=new Map(),refs=[];
  const read=async sheet=>{const path=paths.get(sheet);if(!path)return null;if(!cache.has(sheet))cache.set(sheet,expandSharedFormulas(await zip.file(path).async('string')));return cache.get(sheet);};
- async function cell(sheet,address,value,{formula,force=false}={}){let xml=await read(sheet);if(xml===null)return;const re=new RegExp('<c\\b([^>]*\\br="'+address+'"[^>]*?)(?:\\s*/>|>([\\s\\S]*?)<\\/c>)'),old=xml.match(re);if(old&&/<f(?:\s|>)/.test(old[2]||'')&&!force){refs.push([sheet,address]);return;}
-  const attrs=(old?.[1]||' r="'+address+'"').replace(/\s+t="[^"]*"/g,''),body=formula?'<f>'+escape(formula)+'</f>':value===null||value===undefined||value===''?'':typeof value==='number'?'<v>'+value+'</v>':'<is><t xml:space="preserve">'+escape(value)+'</t></is>',next='<c'+attrs+(!formula&&typeof value==='string'&&value!==''?' t="inlineStr"':'')+'>'+body+'</c>';
-  if(old)xml=xml.replace(re,next);else{const row=address.match(/\d+$/)[0],rp=new RegExp('(<row\\b[^>]*\\br="'+row+'"[^>]*>)([\\s\\S]*?)(<\\/row>)');if(!rp.test(xml))throw Error('项目明细导出缺少原表行：'+sheet+'!'+address);const col=r=>[...r.match(/^[A-Z]+/)[0]].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0);xml=xml.replace(rp,(_,a,b,c)=>{const after=[...b.matchAll(/<c\b[^>]*\br="([A-Z]+\d+)"/g)].find(m=>col(m[1])>col(address));return a+(after?b.slice(0,after.index)+next+b.slice(after.index):b+next)+c;});}cache.set(sheet,xml);refs.push([sheet,address]);
+ async function cell(sheet,address,value,{formula,force=false,velocityHighlight}={}){let xml=await read(sheet);if(xml===null)return;const re=new RegExp('<c\\b([^>]*\\br="'+address+'"[^>]*?)(?:\\s*/>|>([\\s\\S]*?)<\\/c>)'),old=xml.match(re);if(old&&/<f(?:\s|>)/.test(old[2]||'')&&!force){refs.push([sheet,address]);return;}
+  let attrs=(old?.[1]||' r="'+address+'"').replace(/\s+t="[^"]*"/g,'');
+  // The original velocity grid uses style 414 for yellow and 401 for the same style without fill.
+  if(velocityHighlight!==undefined)attrs=attrs.replace(/\bs="(\d+)"/,(_,id)=>'s="'+(velocityHighlight?'414':id==='414'?'401':id)+'"');
+  const body=formula?'<f>'+escape(formula)+'</f>':value===null||value===undefined||value===''?'':typeof value==='number'?'<v>'+value+'</v>':'<is><t xml:space="preserve">'+escape(value)+'</t></is>',next='<c'+attrs+(!formula&&typeof value==='string'&&value!==''?' t="inlineStr"':'')+'>'+body+'</c>';
+  if(old)xml=xml.replace(re,()=>next);else{const row=address.match(/\d+$/)[0],rp=new RegExp('(<row\\b[^>]*\\br="'+row+'"[^>]*>)([\\s\\S]*?)(<\\/row>)');if(!rp.test(xml))throw Error('项目明细导出缺少原表行：'+sheet+'!'+address);const col=r=>[...r.match(/^[A-Z]+/)[0]].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0);xml=xml.replace(rp,(_,a,b,c)=>{const after=[...b.matchAll(/<c\b[^>]*\br="([A-Z]+\d+)"/g)].find(m=>col(m[1])>col(address));return a+(after?b.slice(0,after.index)+next+b.slice(after.index):b+next)+c;});}cache.set(sheet,xml);refs.push([sheet,address]);
  }
  async function append(sheet,row,styleRow=68){let xml=await read(sheet);const source=xml.match(new RegExp('<row\\b([^>]*\\br="'+styleRow+'"[^>]*)>([\\s\\S]*?)<\\/row>'));if(!source)throw Error('原表样式行缺失');const attrs=source[1].replace(/\br="\d+"/,'r="'+row+'"'),cells=[...source[2].matchAll(/<c\b([^>]*\br="([A-Z]+)\d+"[^>]*)(?:\s*\/>|>[\s\S]*?<\/c>)/g)].map(m=>'<c'+m[1].replace(/\br="[A-Z]+\d+"/,'r="'+m[2]+row+'"').replace(/\s+t="[^"]*"/g,'')+'/>').join('');xml=xml.replace('</sheetData>','<row'+attrs+'>'+cells+'</row></sheetData>');cache.set(sheet,xml);}
  const mainXml=await read(main),strings=zip.file('xl/sharedStrings.xml')?[...(await zip.file('xl/sharedStrings.xml').async('string')).matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)].map(m=>decode([...m[1].matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map(m=>m[1]).join(''))):[];
  // Clear specific old-project notes, not labels, approved material references or rules.
  for(const m of mainXml.matchAll(/<c\b([^>]*\br="([A-Z]+\d+)"[^>]*?)(?:\s*\/>|>([\s\S]*?)<\/c>)/g)){const body=m[3]||'';const val=/\bt="s"/.test(m[1])?strings[Number(body.match(/<v>(\d+)<\/v>/)?.[1])]:decode([...body.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map(m=>m[1]).join(''));if(/按照以往|9小时1次|输料泵后补水|砂滤反洗流量100|分段\s*5-3/.test(val||''))await cell(main,m[2],'');}
+ if(node.values?.F10&&coilProductSpec(node.values,node.review?.values||{})==='膜芯型号待确认')await cell(main,'E39','膜元件型号（参考）');
  await cell(main,'B36',ledger.design.tankRole==='cip'?'CIP清洗罐容积/数量':'缓冲罐/清洗罐容积/数量');
  if(kind==='proposal'){
   // Constant arithmetic (329/60, 25*60/1000) and 5.14 in the source
@@ -28,22 +40,53 @@ export async function projectEquipmentProjection(zip,paths,draft,node,ledger,kin
   for(const [address,deps,positive]of [['C24',['C22','C23'],['C23']],['C26',['C25','C24'],['C24']],['C27',['C22','C25','C24'],[]],['C28',['C27','C21','C20','C19'],['C21','C20','C19']],['C29',['C22','C19','C20'],['C19','C20']]]){const original=originalAt(address);if(original)await cell(main,address,null,{formula:`IF(AND(COUNT(${deps.join(',')})=${deps.length}${positive.length?','+positive.map(x=>x+'>0').join(','):''}),IFERROR(${original},""),"")`,force:true});}
  }
  if(kind==='scale'){
-  // Candidate pipe sizes are reference options, never a project takeoff.
-  for(const a of ['M97','J98'])await cell(main,a,null,{force:true});
-  for(let row=100;row<=107;row++){
-   for(const col of ['L','M','N','O','P','Q','S']){const at=col+row,old=decode(cache.get(main).match(new RegExp('<c\\b[^>]*\\br="'+at+'"[^>]*>([\\s\\S]*?)<\\/c>'))?.[1]?.match(/<f\b[^>]*>([\s\S]*?)<\/f>/)?.[1]||'');await cell(main,at,null,{...(old?{formula:`IF(0,${old},"")`}:{}),force:true});}
-   for(const col of ['I','K','R','T']){const at=col+row,old=decode(cache.get(main).match(new RegExp('<c\\b[^>]*\\br="'+at+'"[^>]*>([\\s\\S]*?)<\\/c>'))?.[1]?.match(/<f\b[^>]*>([\s\S]*?)<\/f>/)?.[1]||'');if(old)await cell(main,at,null,{formula:`IF(0,${old},"")`,force:true});}
+  // Excel treats empty inputs as zero in arithmetic. Preserve the recovery
+  // balance only when its source measurements are present and valid.
+  const recoveryBalance = [
+   ['C45', 'C39*C41/100', 'COUNT(C39,C41)=2,C39>=0,C41>=0,C41<=100'],
+   ['C42', 'C39-C45', 'COUNT(C39,C45)=2'],
+   ['F44', 'C45*1000/F36/C40', 'COUNT(C45,F36,C40)=3,F36>0,C40>0'],
+   ['F45', 'F44/F40', 'COUNT(F44,F40)=2,F40>0']
+  ];
+  for (const [address, templateFormula, condition] of recoveryBalance) {
+   const xml = cache.get(main);
+   const pattern = new RegExp('<c\\b[^>]*\\br="' + address + '"[^>]*?(?:/\\s*>|>([\\s\\S]*?)</c>)');
+   const body = xml.match(pattern)?.[1] || '';
+   const expression = decode(body.match(/<f\b[^>]*>([\s\S]*?)<\/f>/)?.[1] || '');
+   if (expression.replace(/[$\s]/g, '').toUpperCase() === templateFormula) {
+    await cell(main, address, null, {formula: `IF(AND(${condition}),${expression},"")`, force: true});
+   }
   }
-
+  const lab=ledger.labFlux;
+  if(lab?.average!=null && !String(draft.values.labFlux||'').trim()) {
+   await cell(main,'C28',null,{force:true,formula:'IFERROR(IF(COUNT(C27,C19,C20,C21)=4,C27/(C19*C20*C21),""),"")'});
+  }
+  if(lab?.twofold!=null && !String(node.review?.values?.twofoldFlux||'').trim())await cell(main,'K48',lab.twofold,{force:true});
   // The source workbook's simulation references blank/incorrect addresses.
   // These fields are already manual, pending-confirmation inputs in step one.
   // Export their actual inputs, retaining the unambiguous mass-balance equations.
+  // Some installed templates lost labels when old project input was cleared.
+  for(const [address,label] of Object.entries({R30:'进料流量\n（m3/h）',S30:'设计面积\n（m2）',T30:'模拟设计通量\n（LMH）',W30:'浓缩倍数',X30:'实验倍数点对应瞬时通量\n（LMH）',AA30:'补水流量\n（m3/h）'})){
+   const tag=cache.get(main).match(new RegExp('<c\\b[^>]*\\br="'+address+'"[^>]*?(?:/>)|<c\\b[^>]*\\br="'+address+'"[^>]*>[\\s\\S]*?</c>'))?.[0];
+   if(!tag||!/<(?:v|f|t)(?:\s|>)/.test(tag))await cell(main,address,label);
+  }
+  // Multiplication coerces empty input cells to zero, but rejects formula
+  // results of "". Only wrap recognized template expressions.
+  for(const [address,expression,inputs] of [
+   ['J39',/^J38\*J36$/,'J38,J36'],['J40',/^J39\*F40$/,'J39,F40'],
+   ['J47',/^J45\*J46$/,'J45,J46'],['L47',/^L45\*L46$/,'L45,L46'],
+   ['J49',/^J40\*F36\/1000\*[345](?:\.\d+)?$/,'J40,F36']
+  ]){
+   const tag=cache.get(main).match(new RegExp('<c\\b[^>]*\\br="'+address+'"[^>]*>([\\s\\S]*?)</c>'))?.[1];
+   const formula=tag?.match(/<f(?:\s[^>]*)?>([\s\S]*?)<\/f>/)?.[1];
+   if(formula&&expression.test(formula.replaceAll('$','')))await cell(main,address,null,{formula:'IF(COUNT('+inputs+')=2,'+formula+',"")',force:true});
+  }
   const sim=node.review?.values||{};
-  await cell(main,'O30','分组模拟（关联待核对）',{force:true});
+  await cell(main,'O30','分组模拟（选填）',{force:true});
   for(let i=0;i<3;i++){const row=34+i;for(const[col,key]of [['S','simArea'],['W','simRatio'],['X','simInstant'],['Z','simDiscounted']])await cell(main,col+row,num(sim[key+i]),{force:true});
    if(i===0){await cell(main,'R'+row,num(sim.simFeed0),{force:true});await cell(main,'T'+row,num(sim.simFlux0),{force:true});}
-   else{await cell(main,'AA'+row,num(sim['simWater'+i]),{force:true});await cell(main,'R'+row,null,{formula:`IF(COUNT(V${row-1},AA${row})=2,V${row-1}+AA${row},"")`,force:true});await cell(main,'T'+row,null,{formula:`IF(COUNT(Z${row})=1,Z${row},"")`,force:true});}
-   await cell(main,'U'+row,null,{formula:`IF(COUNT(T${row},S${row})=2,T${row}*S${row}/1000,"")`,force:true});await cell(main,'V'+row,null,{formula:`IF(COUNT(R${row},U${row})=2,R${row}-U${row},"")`,force:true});
+   else{await cell(main,'AA'+row,num(sim['simWater'+i]),{force:true});await cell(main,'R'+row,null,{formula:`IF(AND(COUNT(V${row-1},AA${row})=2,V${row-1}>=0,AA${row}>=0),V${row-1}+AA${row},"")`,force:true});await cell(main,'T'+row,null,{formula:`IF(COUNT(Z${row})=1,Z${row},"")`,force:true});}
+   await cell(main,'U'+row,null,{formula:`IF(AND(COUNT(T${row},S${row})=2,T${row}>=0,S${row}>=0),T${row}*S${row}/1000,"")`,force:true});await cell(main,'V'+row,null,{formula:`IF(COUNT(R${row},U${row})=2,R${row}-U${row},"")`,force:true});
   }
   const wrapStyles=await costWrapStyles(zip);cache.set('成本核算表',actualCostSheet(await read('成本核算表'),ledger,wrapStyles));
   const state=node.review?.values||{};
@@ -55,12 +98,15 @@ export async function projectEquipmentProjection(zip,paths,draft,node,ledger,kin
   const permeate=node.review?.values?.designBasis==='回收率'?`IF(AND(COUNT(C39,C41,C40)=3,C40>0),C39*C41/100/C40,"")`:node.review?.values?.designBasis==='浓缩倍率'&&num(node.values.concentrationFactor)>=1?`IF(AND(COUNT(C39,C44,C40)=3,C40>0),(C39-C39/${num(node.values.concentrationFactor)}+C44)/C40,"")`:null;
   await cell(main,'K71',null,{...(permeate?{formula:permeate}:{}),force:true});
   for(const[col,formula]of [['N','IF(AND(COUNT(C44,C40)=2,C40>0),C44/C40,"")'],['O','IF(COUNT(J71,K71)=2,J71-K71,"")'],['R','IF(COUNT(P71,Q71)=2,P71-Q71,"")']])await cell(main,col+'71',null,{formula,force:true});
-  await cell(main,'P71',pipeFlow('P'),{force:true});await cell(main,'Q71',pipeFlow('Q'),{force:true});
-  // All nine existing velocity columns remain formulas, with missing flow blank.
-  for(const r of pipeRules.rows)for(const size of r.options){const row=Number(size.sourceRef.match(/\d+$/)[0]),at=r.column+row;await cell(main,at,null,{formula:`IF(COUNT(${r.column}$71)=1,${r.column}$71/3600*10^6/(3.14/4*(${size.outerDiameter}-${size.wall}*2)^2),"")`,force:true});}
-  // Old DN/PN entries and the 15LMH cleaning value were examples, not selection.
-  for(const col of ['J','K','L','M','N','O','P','Q','R'])for(const row of [91,92])await cell(main,col+row,null,{force:true});await cell(main,'J93',null,{force:true});
-  for(const[col,key]of [['J','Feed'],['L','LoopA'],['M','LoopB'],['N','Makeup'],['P','Cleaning']])for(const[row,suffix]of [[91,'DN'],[92,'PN']])await cell(main,col+row,num(state['pipe'+key+suffix]),{force:true});
+  await cell(main,'P71',pipeFlow('P'),{force:true});
+  const cipMeasured=num(state.cipPermeateFlow),cipFlux=pipeRules.returnFlux;
+  await cell(main,'Q71',cipMeasured,{...(cipMeasured===null&&cipFlux!==null&&pipeFlow('Q')!==null?{formula:`IF(COUNT(J40)=1,${cipFlux}*J40/1000,"")`}:{}),force:true});
+  await writeHydraulicDesign(ledger,state,(address,value,options)=>cell(main,address,value,{...options,force:true}));
+  // Preserve the pressure-row format and give scoped grades room to wrap in WPS.
+  const mainPathXml=await read(main);
+  cache.set(main, mainPathXml.replace(/<row\b[^>]*\br="92"[^>]*>[\s\S]*?<\/row>/, row=>
+   row.replace(/<row([^>]+)>/,(_,attrs)=>'<row'+attrs.replace(/\s+(?:ht|customHeight)="[^"]*"/g,'')+' ht="80" customHeight="1">')
+      .replace(/(<c\b[^>]*\br="[J-R]92"[^>]*\bs=")446"/g,(_,prefix)=>prefix+wrapStyles[446]+'"')));
   await cell(main,'J50',pipeFlow('P'),{force:true});
   const electrical=projectElectrical(await read('电气功率表'),state,ledger,node.type,wrapStyles[105]);
   cache.set('电气功率表',electrical.xml);
@@ -80,6 +126,7 @@ export async function projectEquipmentProjection(zip,paths,draft,node,ledger,kin
  }
  // Only hide invalid/absent-input display, retaining original equations inside IFERROR.
  for(const[sheet,xml]of cache){let out=xml.replace(/<c\b[^>]*>[\s\S]*?<\/c>/g,c=>{const at=c.match(/\br="([A-Z]+\d+)"/)?.[1]||'',col=at.replace(/\d/g,'');const guarded=at==='F37'||decode(c).includes('#REF!')||sheet===main&&col.length===1&&col>='Q'&&/\//.test(c.match(/<f[^>]*>([\s\S]*?)<\/f>/)?.[1]||'')||sheet==='运行成本分析';if(!guarded)return c;return c.replace(/<f([^>]*)>([\s\S]*?)<\/f>/g,(all,attrs,f)=>/^(?:IF|ROUNDUP|SUM)\(/.test(decode(f))||/\bt="shared"/.test(attrs)?all:`<f${attrs}>IFERROR(${f},&quot;&quot;)</f>`);});cache.set(sheet,out);zip.file(paths.get(sheet),out);}
+ await addCaseEstimateInline(zip,paths,node,kind);
  for(const[sheet,path]of paths){if(sheet==='标准壁厚表')continue;const xml=await zip.file(path).async('string');for(const c of xml.matchAll(/<c\b[^>]*\br="([A-Z]+\d+)"[^>]*(?:\/>|>[\s\S]*?<\/c>)/g))refs.push([sheet,c[1]]);}
  const unique=[...new Map(refs.map(r=>[r.join('!'),r])).values()];await writeProjectPackage(zip,ledger,unique);return ledger;
 }

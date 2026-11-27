@@ -1,0 +1,562 @@
+{
+  "source": {
+    "title": "压力驱动膜装置工艺研发准则V2.0",
+    "sha256": "a324b6e9212f676fc0cb8aeb21bc3a2a18981dc946255932f4aeeb146898bed9",
+    "pdfPageOffset": 5,
+    "visuallyReviewedPDFPages": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42
+    ]
+  },
+  "ceramic": [
+    {
+      "model": "CH40-109-2.5",
+      "channelMM": 2.5,
+      "channels": 109,
+      "sectionMM2": 535.8,
+      "velocity": 3.8,
+      "flow": 7.3,
+      "outerMM": 39.7,
+      "area": 1.027,
+      "lengthMM": 1200,
+      "twoSeriesLossM": 20.8,
+      "twoSeriesHeadM": 25
+    },
+    {
+      "model": "CC30-37-2.8",
+      "channelMM": 2.8,
+      "channels": 37,
+      "sectionMM2": 227.7,
+      "velocity": 4,
+      "flow": 3.3,
+      "outerMM": 30.2,
+      "area": 0.39,
+      "lengthMM": 1200,
+      "twoSeriesLossM": 20.6,
+      "twoSeriesHeadM": 25
+    },
+    {
+      "model": "CC25-19-3.5",
+      "channelMM": 3.5,
+      "channels": 19,
+      "sectionMM2": 182.7,
+      "velocity": 4.5,
+      "flow": 3,
+      "outerMM": 25.5,
+      "area": 0.246,
+      "lengthMM": 1178,
+      "twoSeriesLossM": 20.4,
+      "twoSeriesHeadM": 25
+    },
+    {
+      "model": "CC30-19-4",
+      "channelMM": 4,
+      "channels": 19,
+      "sectionMM2": 238.6,
+      "velocity": 5,
+      "flow": 4.3,
+      "outerMM": 30,
+      "area": 0.286,
+      "lengthMM": 1200,
+      "twoSeriesLossM": 22.5,
+      "twoSeriesHeadM": 28
+    },
+    {
+      "model": "CC40-37-4",
+      "channelMM": 4,
+      "channels": 37,
+      "sectionMM2": 464.7,
+      "velocity": 5,
+      "flow": 8.4,
+      "outerMM": 40.2,
+      "area": 0.557,
+      "lengthMM": 1200,
+      "twoSeriesLossM": 22.5,
+      "twoSeriesHeadM": 28
+    },
+    {
+      "model": "CH40-37-4",
+      "channelMM": 4,
+      "channels": 37,
+      "sectionMM2": 464.7,
+      "velocity": 5,
+      "flow": 8.4,
+      "outerMM": 38,
+      "area": 0.557,
+      "lengthMM": 1200,
+      "twoSeriesLossM": 22.5,
+      "twoSeriesHeadM": 28
+    },
+    {
+      "model": "CH40-27-5S",
+      "channelMM": 5.5,
+      "channels": 27,
+      "sectionMM2": 565,
+      "velocity": 5,
+      "flow": 11.5,
+      "outerMM": 39.7,
+      "area": 0.55,
+      "lengthMM": 1200,
+      "twoSeriesLossM": 16.4,
+      "twoSeriesHeadM": 25
+    },
+    {
+      "model": "CC25-7-6",
+      "channelMM": 6,
+      "channels": 7,
+      "sectionMM2": 197.8,
+      "velocity": 5,
+      "flow": 3.6,
+      "outerMM": 25.5,
+      "area": 0.157,
+      "lengthMM": 1178,
+      "twoSeriesLossM": 14.7,
+      "twoSeriesHeadM": 25
+    },
+    {
+      "model": "CC40-19-6",
+      "channelMM": 6,
+      "channels": 19,
+      "sectionMM2": 536.9,
+      "velocity": 5,
+      "flow": 9.7,
+      "outerMM": 40.2,
+      "area": 0.43,
+      "lengthMM": 1200,
+      "twoSeriesLossM": 15,
+      "twoSeriesHeadM": 25
+    },
+    {
+      "model": "CH40-19-6",
+      "channelMM": 6,
+      "channels": 19,
+      "sectionMM2": 536.9,
+      "velocity": 5,
+      "flow": 9.7,
+      "outerMM": 38,
+      "area": 0.43,
+      "lengthMM": 1200,
+      "twoSeriesLossM": 15,
+      "twoSeriesHeadM": 25
+    }
+  ],
+  "ceramicHousings": {
+    "不锈钢": {
+      "CC25": [
+        99,
+        61,
+        1
+      ],
+      "CC30": [
+        91,
+        61,
+        37,
+        19,
+        7,
+        138,
+        1
+      ],
+      "CC40": [
+        61,
+        37,
+        1
+      ],
+      "CH40": [
+        36
+      ]
+    },
+    "PPR": {
+      "CC25": [
+        37,
+        19,
+        1
+      ],
+      "CC30": [
+        37,
+        19,
+        7,
+        1
+      ],
+      "CC40": [
+        19,
+        1
+      ]
+    }
+  },
+  "ceramicPreferred": [
+    "TMG61-CC40",
+    "TMG91-CC30",
+    "TMG36-CH40",
+    "TMG99-CC25",
+    "TMG37-CC30",
+    "TMG19-CC40"
+  ],
+  "tubular": [
+    {
+      "model": "06-C200-3000",
+      "channels": 580,
+      "channelMM": 6,
+      "lengthMM": 3000,
+      "maxPressure": 8,
+      "minVelocity": 2.5,
+      "maxVelocity": 3,
+      "lossK": 8.86,
+      "lossExponent": 1.75,
+      "minFlow": 150,
+      "maxFlow": 177,
+      "area": 32
+    },
+    {
+      "model": "06-C200-3660",
+      "channels": 580,
+      "channelMM": 6,
+      "lengthMM": 3660,
+      "maxPressure": 8,
+      "minVelocity": 2.5,
+      "maxVelocity": 3,
+      "lossK": 10.59,
+      "lossExponent": 1.75,
+      "minFlow": 150,
+      "maxFlow": 177,
+      "area": 39
+    },
+    {
+      "model": "08-C200-3000",
+      "channels": 368,
+      "channelMM": 8,
+      "lengthMM": 3000,
+      "maxPressure": 8,
+      "minVelocity": 3,
+      "maxVelocity": 3.5,
+      "lossK": 6.13,
+      "lossExponent": 1.78,
+      "minFlow": 200,
+      "maxFlow": 233,
+      "area": 27
+    },
+    {
+      "model": "08-C200-3660",
+      "channels": 356,
+      "channelMM": 8,
+      "lengthMM": 3660,
+      "maxPressure": 8,
+      "minVelocity": 3,
+      "maxVelocity": 3.5,
+      "lossK": 7.32,
+      "lossExponent": 1.75,
+      "minFlow": 200,
+      "maxFlow": 233,
+      "area": 32
+    },
+    {
+      "model": "12-C200-3000",
+      "channels": 142,
+      "channelMM": 12,
+      "lengthMM": 3000,
+      "maxPressure": 7,
+      "minVelocity": 4,
+      "maxVelocity": 4.5,
+      "lossK": 3.74,
+      "lossExponent": 1.8,
+      "minFlow": 230,
+      "maxFlow": 260,
+      "area": 18
+    },
+    {
+      "model": "08-C250-3000",
+      "channels": 580,
+      "channelMM": 8,
+      "lengthMM": 3000,
+      "maxPressure": 8,
+      "minVelocity": 3,
+      "maxVelocity": 3.5,
+      "lossK": 6.13,
+      "lossExponent": 1.75,
+      "minFlow": 314,
+      "maxFlow": 367,
+      "area": 40
+    },
+    {
+      "model": "08-C250-4000",
+      "channels": 580,
+      "channelMM": 8,
+      "lengthMM": 4000,
+      "maxPressure": 8,
+      "minVelocity": 3,
+      "maxVelocity": 3.5,
+      "lossK": 8.11,
+      "lossExponent": 1.77,
+      "minFlow": 314,
+      "maxFlow": 367,
+      "area": 54
+    }
+  ],
+  "uf": [
+    {
+      "brand": "旭化成",
+      "model": "UNA-600A",
+      "area": 23
+    },
+    {
+      "brand": "旭化成",
+      "model": "UNA-660A",
+      "area": 40
+    },
+    {
+      "brand": "旭化成",
+      "model": "UNA-620A",
+      "area": 50
+    },
+    {
+      "brand": "旭化成",
+      "model": "UNA-620AB",
+      "area": 65
+    },
+    {
+      "brand": "DuPont",
+      "model": "SFP-2660",
+      "area": 33
+    },
+    {
+      "brand": "DuPont",
+      "model": "SFP-2860",
+      "area": 51
+    },
+    {
+      "brand": "DuPont",
+      "model": "SFP-2860XP",
+      "area": 51
+    },
+    {
+      "brand": "DuPont",
+      "model": "SFP-2880",
+      "area": 77
+    },
+    {
+      "brand": "DuPont",
+      "model": "SFP-2880XP",
+      "area": 77
+    },
+    {
+      "brand": "赛诺",
+      "model": "RT-P660D",
+      "area": 33
+    },
+    {
+      "brand": "赛诺",
+      "model": "RT-P860D",
+      "area": 51
+    },
+    {
+      "brand": "赛诺",
+      "model": "SMT600-P40",
+      "area": 40
+    },
+    {
+      "brand": "赛诺",
+      "model": "SMT600-P50",
+      "area": 50
+    },
+    {
+      "brand": "赛诺",
+      "model": "SMT600-P80",
+      "area": 80
+    },
+    {
+      "brand": "东丽",
+      "model": "HFU-1020AN",
+      "area": 29
+    },
+    {
+      "brand": "东丽",
+      "model": "HFU-2020AN",
+      "area": 72
+    },
+    {
+      "brand": "东丽",
+      "model": "HFUG-2020AN",
+      "area": 90
+    }
+  ],
+  "chemicalTable": {
+    "NaClO": {
+      "stockPercent": 12,
+      "tankPercent": 12,
+      "CEB": 800,
+      "EFM": 800,
+      "CIP": 2000
+    },
+    "NaOH": {
+      "stockPercent": 30,
+      "tankPercent": 30,
+      "CEB": 500,
+      "EFM": 500,
+      "CIP": 1000
+    },
+    "盐酸": {
+      "stockPercent": 30,
+      "tankPercent": 30,
+      "CEB": 800,
+      "EFM": 800,
+      "CIP": 2000
+    },
+    "柠檬酸/草酸": {
+      "stockPercent": 100,
+      "tankPercent": 50,
+      "CEB": 1000,
+      "EFM": 1000,
+      "CIP": 2000
+    }
+  },
+  "sourceDiscrepancies": [
+    {
+      "id": "UF-FEED-EXAMPLE",
+      "pages": "29",
+      "reason": "正文22.27h与示例22.7h及119.74算术不一致；按明确填写的过滤/切换周期重新计算，不沿用示例结果。"
+    },
+    {
+      "id": "TUBE-BACKPRESSURE",
+      "pages": "20",
+      "reason": "禁止任何稳态/瞬时反压与负40/20kPa表的符号及允许值关系不清，不计算反压允许上限。"
+    },
+    {
+      "id": "TUBE-FLOW-TABLE",
+      "pages": "19",
+      "reason": "部分推荐流量与孔数×直径×推荐流速的几何计算不完全一致；分别呈现，不自动合并为同一保证值。"
+    },
+    {
+      "id": "TUBE-DATASHEET",
+      "pages": "18",
+      "reason": "06-C200-3660重复行、C25长度和面积关系需确认；不据此自动补齐未知面积。"
+    },
+    {
+      "id": "UF-TEMP-BOUNDARY",
+      "pages": "25–26",
+      "reason": "正文小于40℃与组件条件≤40℃不同；40℃等号保留待厂家确认。"
+    },
+    {
+      "id": "UF-CHEMICAL-BASIS",
+      "pages": "25、30–31",
+      "reason": "5000ppm耐氯与800/2000ppm加药表不包含一致的有效氯/剂型、时长和温度依据，不按该表直接批准相容性。"
+    }
+  ],
+  "tubularSpecs": [
+    {
+      "model": "08-C250-4000-FRP",
+      "channelMM": 8,
+      "area": 54,
+      "lengthMM": 4000,
+      "maxPressure": 8
+    },
+    {
+      "model": "08-C250-3000-FRP",
+      "channelMM": 8,
+      "area": 40,
+      "lengthMM": 3000,
+      "maxPressure": 8
+    },
+    {
+      "model": "08-C200-4000-FRP",
+      "channelMM": 8,
+      "area": 36,
+      "lengthMM": 4000,
+      "maxPressure": 8
+    },
+    {
+      "model": "08-C200-3660-FRP",
+      "channelMM": 8,
+      "area": 32,
+      "lengthMM": 3660,
+      "maxPressure": 8
+    },
+    {
+      "model": "06-C200-3660-FRP",
+      "channelMM": 6,
+      "area": 39,
+      "lengthMM": 3660,
+      "maxPressure": 8
+    },
+    {
+      "model": "12-C200-3000-FRP",
+      "channelMM": 12,
+      "area": 18,
+      "lengthMM": 3000,
+      "maxPressure": 7
+    },
+    {
+      "model": "08-C200-3000-FRP",
+      "channelMM": 8,
+      "area": 27,
+      "lengthMM": 3000,
+      "maxPressure": 8
+    },
+    {
+      "model": "06-C200-3000-FRP",
+      "channelMM": 6,
+      "area": 32,
+      "lengthMM": 3000,
+      "maxPressure": 8
+    },
+    {
+      "model": "08-C150-3000-FRP",
+      "channelMM": 8,
+      "area": 15,
+      "lengthMM": 3000,
+      "maxPressure": 8
+    },
+    {
+      "model": "08-C100-3000-FRP",
+      "channelMM": 8,
+      "area": 6.5,
+      "lengthMM": 3000,
+      "maxPressure": 8
+    },
+    {
+      "model": "08-C50-1000-316L",
+      "channelMM": 8,
+      "area": 0.43,
+      "lengthMM": 1000,
+      "maxPressure": 8
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import {pumpLoadEstimate} from './membrane-pump-rules.mjs';
 import {otherEquipmentLedger} from './membrane-bom.mjs';
 export const pumpNames=['输料泵','增压泵1','增压泵2','循环泵1','循环泵2','清洗泵','补水泵','计量泵','碱计量泵'];
 export const equipmentExtraFields=[['Standby','备用数量','台'],['Hours','本工况日运行时长','h/d'],['Load','本工况电耗系数',''],['UnitPrice','确认单价','元/台'],['PriceSource','单价依据及版本','text'],['Source','选型依据及版本','text']];
@@ -14,14 +15,14 @@ export function equipmentLedger(values={},notes={},state={},nodeId=''){
   const rawRunning=i===3?number(state.groupsA):i===4?number(state.groupsB):num('Count'),rawStandby=num('Standby');
   const running=count(rawRunning)?rawRunning:null,standby=count(rawStandby)?rawStandby:null,installed=multiply(1,running===null||standby===null?null:running+standby),inactive=installed===0;
   const rawPower=num('Power'),power=rawPower!==null&&rawPower>0?rawPower:null,flow=nn(num('Flow'))?num('Flow'):null,head=nn(num('Head'))?num('Head'):null;
-  const rawLoad=num('Load'),load=nn(rawLoad)&&rawLoad<=1?rawLoad:null,rawHours=num('Hours'),hours=nn(rawHours)&&rawHours<=24?rawHours:null;
+  const loadEstimate=pumpLoadEstimate(i,get('Load')),load=loadEstimate.value,rawHours=num('Hours'),hours=nn(rawHours)&&rawHours<=24?rawHours:null;
   const price=nn(num('UnitPrice'))?num('UnitPrice'):null,priceSource=get('PriceSource');
   const installedPower=inactive?0:multiply(power,installed),runningPower=running===0?0:multiply(power,running),loadPower=running===0?0:multiply(runningPower,load),energy=running===0?0:multiply(loadPower,hours);
   const selectedMaterial=i<5?material:get('Material'),source=get('Source');
   const amount=inactive?0:priceSource&&get('Model')&&selectedMaterial&&source?multiply(installed,price):null;
   const missing=[];if(running===null)missing.push('运行数量');if(standby===null)missing.push('备用数量');
   if(!inactive){if(!get('Model'))missing.push('型号');if(!selectedMaterial)missing.push('材质');if(!source)missing.push('选型依据');if(power===null)missing.push('功率');if(load===null&&running!==0)missing.push('电耗系数');if(hours===null&&running!==0)missing.push('工况时长');if(amount===null)missing.push('单价及依据');}
-  return {id:nodeId+':'+p,index:i,name:i===7?(get('Name')||label):label,model:get('Model'),flow,flowUnit:i>=7?'L/h':'m³/h',head,power,material:i<5?material:get('Material'),brand:get('Brand'),running,standby,installed,load,hours,price,priceSource,source:get('Source'),installedPower,runningPower,loadPower,energy,amount,nodeQuantity:multiply(installed,deviceCount),nodePower:multiply(installedPower,deviceCount),nodeAmount:multiply(amount,deviceCount),inactive,missing};
+  return {id:nodeId+':'+p,index:i,name:i===7?(get('Name')||label):label,model:get('Model'),flow,flowUnit:i>=7?'L/h':'m³/h',head,power,material:i<5?material:get('Material'),brand:get('Brand'),running,standby,installed,load,loadSource:loadEstimate.source,loadEstimated:loadEstimate.estimated,hours,price,priceSource,source:get('Source'),installedPower,runningPower,loadPower,energy,amount,nodeQuantity:multiply(installed,deviceCount),nodePower:multiply(installedPower,deviceCount),nodeAmount:multiply(amount,deviceCount),inactive,missing};
  });
  const pipes=pipeKinds.map(spec=>{
   const r=rows[spec.pump],raw=number(state['pipe'+spec.key+'Parallel']),parallel=count(raw)?raw:r.running===1?1:r.running===0?0:null;

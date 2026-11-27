@@ -20,7 +20,7 @@ test('实际口径数量核流速，不把准则24.4mm当默认；高压阈值�
  const a=auditEngineering(e,{housingPermeateId:'24.4',housingPermeatePorts:'2',housingRating:'40'});assert.equal(at(a,'permeate-velocity').status,'pass');assert.equal(at(a,'housing-pressure').status,'pass');assert.equal(at(auditEngineering(e,{housingPermeateId:'24.4',housingPermeatePorts:'1'}),'permeate-velocity').status,'fail');assert(auditEngineering(e,{housingPermeatePorts:'1.5'}).hasFailures);assert(auditEngineering(e,{highPressureTrip:'40'}).hasFailures);assert.equal(at(auditEngineering(e,{}),'permeate-velocity').value,null);
 });
 test('原表明确4倍的漏乘被修正，联锁页完整分页且CAD属性可回读',async()=>{
- const {default:ExcelJS}=await import('exceljs');const w=new ExcelJS.Workbook();await w.xlsx.load(inputs.scale);const s=w.getWorksheet('规模计算表');assert.equal(s.getCell('J49').formula,'J40*F36/1000*4');assert(Math.abs(flowFormulaValue(s,'J49')-71.04)<1e-8);
+ const {default:ExcelJS}=await import('exceljs');const w=new ExcelJS.Workbook();await w.xlsx.load(inputs.scale);const s=w.getWorksheet('规模计算表');assert.equal(s.getCell('J49').formula,'IF(COUNT(J40,F36)=2,J40*F36/1000*4,"")');assert(Math.abs(flowFormulaValue(s,'J49')-71.04)<1e-8);
  e.engineeringAudit=auditEngineering(e,{});const g=buildReferenceGraph(validateReferenceDecision(e,decision(e)),e),cad=createReferenceDxf(g,e),r=verifyReferenceReadback(cad.bytes,cad.manifest);assert(r.pages>=3);assert(cad.manifest.texts.some(t=>t.text.includes('IL-04')));assert(cad.manifest.texts.some(t=>t.text.includes('清洗实际供液流量')&&t.text.includes('待确认')));assert(cad.manifest.texts.some(t=>t.text.includes('CDMF65-3-2')));assert(g.nodes.find(n=>n.id==='cipLevel'));assert.equal(g.nodes.find(n=>n.id==='memInPI').type,'PIT');
 });
 test('12只膜壳布局保持原图块尺寸且无堆叠，全部管线和文字可回读',()=>{
@@ -31,3 +31,21 @@ test('已知失败在AI/CAD前拦截，核对报告可下载且跨项目隔离�
  const upload=async()=>{const form=new FormData();for(const k of ['proposal','scale'])form.append(k,new Blob([inputs[k]]),k+'.xlsx');form.append('engineeringInputs',JSON.stringify({cipLoopHead:'25'}));return(await fetch(base,{method:'POST',body:form})).json();};const first=await upload();let record;for(let i=0;i<100;i++){record=await(await fetch(base+'/'+first.id)).json();if(record.status!=='running')break;await new Promise(r=>setTimeout(r,10));}assert.equal(record.status,'needs-input');assert.equal(ai,0);assert.equal(cad,0);assert.equal((await upload()).id,first.id);assert.equal((await fetch(base+'/'+first.id+'/files/engineering-audit.json')).status,200);assert.equal((await fetch(base+'/'+first.id+'/files/drawing.dwg')).status,404);assert.equal((await fetch(base.replace(p.id,other.id)+'/'+first.id+'/files/engineering-audit.json')).status,404);
 });
 test.after(()=>fs.rmSync(data,{recursive:true,force:true}));
+
+ test('高压批次不将中低压平均通量倍率分支误报为缺资料',()=>{const high=structuredClone(e),pressure=high.facts.find(f=>f.document===high.primary&&f.key==='F14');assert(pressure);pressure.value='63';const a=auditEngineering(high,{});assert.equal(at(a,'feed-average4').status,'not-applicable');assert.equal(at(a,'feed-average4').value,null);assert(at(a,'feed-initial2'));});
+
+test('清洗通道明确不能过流时区分资料齐备与设计冲突', () => {
+ const conditions={basis:'软件验证工况 rev1',cipFlow:'40',cipHoldUp:'2',cipPermeateFlow:'20',cipFeedHead:'30',cipLoopHead:'30',cipTmp:'1',cipTmpLimit:'2'};
+ const blocked=auditEngineering(e,{...conditions,stoppedBoosterPassage:'已确认不可以'});
+ assert.equal(at(blocked,'cip-conditions').status,'reference');
+ const passage=at(blocked,'cip-pass');
+ assert.equal(passage.status,'fail');
+ assert.equal(passage.value,'已确认不可以');
+ assert.match(passage.reason,/无法贯通/);
+ const unknown=auditEngineering(e,conditions);
+ assert.equal(at(unknown,'cip-pass').status,'pending');
+ assert.equal(at(unknown,'cip-pass').value,null);
+ const open=auditEngineering(e,{...conditions,stoppedBoosterPassage:'已确认可以'});
+ assert.equal(at(open,'cip-pass').status,'pending');
+ assert.match(at(open,'cip-pass').reason,/阻力依据/);
+});

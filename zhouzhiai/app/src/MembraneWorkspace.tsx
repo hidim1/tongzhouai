@@ -2,22 +2,25 @@ import {prepareSchemeDownload,startSchemeDownload,type PreparedSchemeDownload} f
 import {useEffect,useState,useRef} from 'react';
 import {Sparkles,Paperclip,Plus,FileText,Download,Image,ChevronRight} from 'lucide-react';
 import {api} from './api';
+import {canCompileTechnicalDraft} from '../shared/membrane-technical-eligibility.mjs';
 import {MembraneStepOne} from './MembraneStepOne';
 import {ProjectHistory} from './ProjectHistory';
 import {BomAudit} from './BomAudit';
 import './membrane-workflow.css';
 export function MembraneWorkspace({project,boot,state,busy,perform,onUpload,onCreate}:any){
  const direction=project.directions?.find((d:any)=>d.id===project.activeDirectionId);
- const [,setEditingDirection]=useState(!direction);
+ const [editingDirection,setEditingDirection]=useState(!direction);
  const [brief,setBrief]=useState(''),[versionId,setVersionId]=useState('');
  const [downloadFile,setDownloadFile]=useState<PreparedSchemeDownload|null>(null),downloadRef=useRef<PreparedSchemeDownload|null>(null),downloadAlive=useRef(true);
  useEffect(()=>{downloadAlive.current=true;return()=>{downloadAlive.current=false;downloadRef.current?.dispose();};},[project.id]);
  const saveDownload=async(file:any)=>{const prepared=await prepareSchemeDownload(file.url,file.name);if(!downloadAlive.current){prepared.dispose();return;}downloadRef.current?.dispose();downloadRef.current=prepared;setDownloadFile(prepared);startSchemeDownload(prepared);};
  const [imageDescription,setImageDescription]=useState(''),[referenceId,setReferenceId]=useState('');
+ const [sourceReadyNodes,setSourceReadyNodes]=useState<string[]>([]);useEffect(()=>setSourceReadyNodes([]),[project.id]);
  const [engineeringBusy,setEngineeringBusy]=useState(false),[sourceBusy,setSourceBusy]=useState(false);
+ const [documentNodeId,setDocumentNodeId]=useState<string|null>(null),[sourceRevision,setSourceRevision]=useState<number|null>(null);useEffect(()=>{setDocumentNodeId(null);setSourceRevision(null);},[project.id]);
  const versions=state.versions.filter((v:any)=>v.projectId===project.id),v=versions.find((v:any)=>v.id===versionId)||versions.at(-1);
- const jobs=state.jobs.filter((j:any)=>j.projectId===project.id),running=[...jobs,...boot.jobs.filter((j:any)=>j.projectId===project.id),...state.images.filter((j:any)=>j.projectId===project.id||versions.some((v:any)=>v.id===j.versionId))].some((j:any)=>['running','queued','approval','awaiting_approval'].includes(j.status))||engineeringBusy||sourceBusy;
- const ready=boot.engine.connected&&boot.engine.authenticated;
+ const jobs=state.jobs.filter((j:any)=>j.projectId===project.id),projectRunning=[...jobs,...boot.jobs.filter((j:any)=>j.projectId===project.id),...state.images.filter((j:any)=>j.projectId===project.id||versions.some((v:any)=>v.id===j.versionId))].some((j:any)=>['running','queued','approval','awaiting_approval'].includes(j.status))||sourceBusy,running=projectRunning||engineeringBusy;
+ const ready=boot.engine.connected&&boot.engine.authenticated,configured=state.aiConfigured===true;
  const [projectFiles,setProjectFiles]=useState<any>(null),[fileError,setFileError]=useState(''),fileProjectRef=useRef(project.id);fileProjectRef.current=project.id;const refreshProjectFiles=async()=>{const id=project.id;try{const result=await api('/preview/projects/'+id+'/process-drawing');if(fileProjectRef.current===id){setProjectFiles(result);setFileError('');}}catch(e){if(fileProjectRef.current===id)setFileError((e as Error).message);throw e;}};
  useEffect(()=>{setProjectFiles(null);void refreshProjectFiles().catch(()=>{});},[project.id]);
  useEffect(()=>{setImageDescription('');setReferenceId('');},[v?.id]);
@@ -25,18 +28,18 @@ export function MembraneWorkspace({project,boot,state,busy,perform,onUpload,onCr
  const exportVersion=(type:string)=>perform(async()=>{const f:any=await api(`/preview/versions/${v.id}/export`,{type});await saveDownload(f);});
  const technicalCurrent=v?.technical&&v.technical.sourceRevision===(v.revision||0);
  return <div className="mw-workspace">
-  <div className="mw-heading"><div><span className="zh-eyebrow">MEMBRANE PROJECT</span><h1>{project.name}</h1></div><div className="zh-actions"><button className="zh-secondary" onClick={onCreate}><Plus size={16}/>新建项目</button><span className={'mw-ai '+(ready?'ready':'')}><Sparkles size={15}/>{ready?'AI 已连接':'AI 待就绪'}</span></div></div>
+  <div className="mw-heading"><div><span className="zh-eyebrow">MEMBRANE PROJECT</span><h1>{project.name}</h1></div><div className="zh-actions"><button className="zh-secondary" disabled={busy} onClick={onCreate}><Plus size={16}/>新建项目</button><span className={'mw-ai '+(ready?'ready':'')}><Sparkles size={15}/>{ready?'AI 已连接':configured?'AI 已配置':'AI 待就绪'}</span></div></div>
   <div className="mw-process" aria-label="方案工作流程">{['规模与配置','核对部件与数量','输出成果'].map((name,i)=><div key={name}><span>{i+1}</span>{name}{i<2&&<ChevronRight size={15}/>}</div>)}</div>
-  <MembraneStepOne onBusyChange={setSourceBusy} projectFiles={projectFiles} onProjectFilesChanged={refreshProjectFiles} key={project.id} project={project} busy={busy} running={running} perform={perform} onEditingChange={setEditingDirection}/>
+  <MembraneStepOne onSourceReadyChange={setSourceReadyNodes} onRevisionChange={setSourceRevision} onDocumentNodeChange={setDocumentNodeId} onBusyChange={setSourceBusy} projectFiles={projectFiles} onProjectFilesChanged={refreshProjectFiles} key={project.id} project={project} busy={busy} running={running} perform={perform} onEditingChange={setEditingDirection}/>
   <section className="mw-section mw-check-step" aria-label="核对部件与数量"><div className="mw-section-title"><span className="mw-number">2</span><div><h2>核对部件与数量</h2><p>沿用步骤一资料，展示部件清单与数量。</p></div></div>
   {fileError&&<p className="zh-inline-error" role="alert">资料关联未读取：{fileError} <button className="zh-secondary" onClick={()=>void refreshProjectFiles().catch(()=>{})}>重新读取资料</button></p>}
-  <BomAudit onBusyChange={setEngineeringBusy} projectFiles={projectFiles} onProjectFilesChanged={refreshProjectFiles} key={'bom-'+project.id} projectId={project.id} running={running||busy} onAdopt={async(auditId,viewId)=>{await perform(async()=>{const next:any=await api(`/preview/projects/${project.id}/bom-audits/${auditId}/adopt`,{viewId});setVersionId(next.id);});}}/>
+  <BomAudit sourceEditing={editingDirection&&!sourceReadyNodes.includes(documentNodeId||'')} sourceRevision={sourceRevision} documentNodeId={documentNodeId} onBusyChange={setEngineeringBusy} projectFiles={projectFiles} onProjectFilesChanged={refreshProjectFiles} key={'bom-'+project.id} projectId={project.id} running={projectRunning||busy} onAdopt={async(auditId,viewId,quantityRevision)=>{await perform(async()=>{let next:any=await api(`/preview/projects/${project.id}/bom-audits/${auditId}/adopt`,{viewId,quantityRevision});const deadline=Date.now()+4*60*1000;while(next.type==='cost-writeback'&&next.status==='running'){if(fileProjectRef.current!==project.id)return;if(Date.now()>deadline)throw Error('成本表仍在回填，可稍后再次点击使用此清单查看结果');await new Promise(r=>window.setTimeout(r,1500));next=await api(`/preview/projects/${project.id}/bom-audits/${auditId}/writebacks/${next.id}`);}if(next.type==='cost-writeback'){if(next.status!=='completed')throw Error(next.error||'成本核算表尚未完成回填');next=next.version;}if(fileProjectRef.current!==project.id)return;setVersionId(next.id);await refreshProjectFiles();});}}/>
   </section>
   {!v&&<PendingSchemeSteps project={project} busy={busy} running={running} onUpload={onUpload} perform={perform}/>}
   {v&&<section className="mw-section mw-output-step"><div className="mw-section-title"><span className="mw-number">3</span><div><h2>输出本方案成果</h2><p>依据已核对清单和本步上传资料编制投标材料，导出对应方案资料。</p></div></div>
    <TenderUploads project={project} busy={busy||running} onUpload={onUpload} perform={perform}/>
    <label className="zh-field">投标材料补充要求<textarea aria-label="投标材料补充要求" value={brief} onChange={e=>setBrief(e.target.value)} placeholder="填写招标响应、供货范围或方案资料的补充要求（选填）"/></label>
-   <div className="zh-result-actions"><button className="zh-secondary" disabled={busy||running||!ready||v.mode==='demo'||v.status!=='reviewed'} onClick={()=>void perform(()=>api(`/preview/versions/${v.id}/documents`,{message:brief}))}><Sparkles size={15}/>编制投标材料</button><button className="zh-secondary" disabled={busy||running} onClick={()=>void exportVersion('docx')}><Download size={15}/>导出方案资料</button></div>
+   <div className="zh-result-actions"><button className="zh-secondary" disabled={busy||running||!canCompileTechnicalDraft(v)} onClick={()=>void perform(()=>api(`/preview/versions/${v.id}/documents`,{message:brief}))}><Sparkles size={15}/>编制投标材料</button><button className="zh-secondary" disabled={busy||running} onClick={()=>void exportVersion('docx')}><Download size={15}/>导出方案资料</button></div>
 
    {downloadFile&&<p className="mw-hint" role="status">方案资料已准备完成。<a href={downloadFile.url} download={downloadFile.name}>下载：{downloadFile.name}</a></p>}
    <details className="mw-details"><summary>投标文件与待确认事项</summary><div className="mw-document-grid"><div>{v.documents.map((d:any,i:number)=><div className="mw-document" key={i}><b>{d.name}</b><p>{d.reason}</p><small>{d.status}</small></div>)}</div><div>{v.questions.map((q:string,i:number)=><p key={i}>{q}</p>)}{technicalCurrent&&v.technical.issues.map((q:string,i:number)=><p key={'t'+i}>{q}</p>)}</div></div></details>

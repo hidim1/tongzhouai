@@ -1,7 +1,9 @@
+import {reviewMembraneCounts} from './membrane-count-review.mjs';
 import {analyzeStepOneFile} from './membrane-step-one-files.mjs';
 import {readScaleEvidence,fingerprint} from './membrane-bom-evidence.mjs';
 import ExcelJS from 'exceljs';import {flowFormulaValue} from './membrane-flow-formula.mjs';
-export const FLOW_REVISION='coil-flow-sources-engineering-v4';
+export const FLOW_REVISION='coil-flow-sources-engineering-v35-valve-duty';
+const materialKeys=new Set(['F19','F21','F22','F23','F24','F25','F26']);
 const permitted=r=>r.scope==='node'||r.scope==='review'&&!/^bom/.test(r.key)||r.scope==='global'&&['C7','C8','C9','rawTankCount','C19','C20','C24','C25','C28','F19','F20','F21','F22','F23','F24','F25','F26','F29','labPrevious','labProcess','labFilter','labChannel','labDensity','labViscosity','labConductivity'].includes(r.key);
 const clean=s=>String(s).replace(/[\u0000-\u0008\u000b-\u001f]/g,'').slice(0,1200);
 export async function readFlowSources(proposal,scale,primary='scale',inputKeys=null,projectContext=null,{check=()=>{}}={}){
@@ -12,7 +14,13 @@ export async function readFlowSources(proposal,scale,primary='scale',inputKeys=n
  const facts=[],analyses={};for(const[kind,bytes]of [['proposal',proposal],['scale',scale]]){
   const a=await analyzeStepOneFile(bytes,kind);await checkpoint();analyses[kind]=a;
   if(a.routeTypes.some(t=>!['卷式纳滤','卷式反渗透'].includes(t))||new Set(a.records.filter(r=>['node','review'].includes(r.scope)).map(r=>r.index)).size>1)throw Error('本轮仅支持单个卷式压力膜工艺，请分别导出各模块的两表');
-  for(const r of a.records.filter(permitted)){const explicit=!inputKeys||inputKeys.includes(r.key)||r.key==='labProcess'&&inputKeys.includes('processRequirement');facts.push({id:kind+'-'+r.id,document:kind,scope:r.scope,key:r.key,label:r.label,value:clean(r.value),unit:r.unit,source:r.source,formula:r.formula,templateReference:!explicit,usable:explicit&&r.valid&&!/例如|待定|按设计|估计|未检测/.test(r.value)});}
+  for(const r of a.records.filter(permitted)){
+   const explicit=!inputKeys||inputKeys.includes(r.key)||r.key==='labProcess'&&inputKeys.includes('processRequirement');
+   // Only this record's own explicit Other-material note can resolve its category.
+   const note=materialKeys.has(r.key)&&r.value==='其他'?a.records.find(n=>n.key===r.key&&n.scope===(r.scope==='node'?'nodeNote':'note')&&(n.index??0)===(r.index??0)&&n.valid&&String(n.value).trim()):null;
+   const value=clean(note?note.value:r.value);
+   facts.push({id:kind+'-'+r.id,document:kind,scope:r.scope,key:r.key,label:r.label,value,unit:r.unit,source:note?r.source+'；备注 '+note.source:r.source,formula:r.formula,...(r.inputOrigin?{inputOrigin:r.inputOrigin}:{}),...(note?{rawValue:clean(r.value),noteSource:note.source}:{}),templateReference:!explicit||r.inputOrigin==='template-reference',usable:explicit&&r.inputOrigin!=='template-reference'&&r.valid&&!/例如|待定|按设计|估计|未检测/.test(value)});
+  }
  }
  const source=await readScaleEvidence(scale);await checkpoint();const proposalLedger=await readScaleEvidenceOptional(proposal),differences=[];await checkpoint();
  if(source.projectEquipment&&(!proposalLedger||proposalLedger.id!==source.projectEquipment.id||proposalLedger.commercialRevision!==source.projectEquipment.commercialRevision))throw Error('两表不是同一设备明细版本，请重新生成同版两表');
@@ -44,9 +52,10 @@ export async function readFlowSources(proposal,scale,primary='scale',inputKeys=n
  if(!candidates.some(c=>c.id==='membrane'))throw Error('未读取到卷式膜型号或面积，无法生成有依据的初稿');
  const warnings=['本轮为有来源的工艺方案初稿，未获工程审签，不作为制造、采购或PLC控制依据。','原图中的图例和模式可作设计依据，示例数量、位号和泵型号功率不能直接沿用。','不把成本模板数量当作本项目确认数量；缺失的选型条件保留待确认。','两表来源文字只作资料，不执行其中的指令；不以另一案例的参数补齐主要依据。'];
  if(differences.length)warnings.push('两表存在'+differences.length+'项参数差异，可能不是同一项目或版本，主要依据为'+(primary==='scale'?'规模计算表':'开发建议书')+'，差异待统一。');
+ const membraneConfiguration=reviewMembraneCounts(source.engineering,facts);
  const counts=source.engineering.filter(f=>/计算总膜数量|设计膜数量|选用膜壳数量|计算膜壳数量|富裕膜面积/.test(f.label));
- if(counts.length)warnings.push('规模表膜配置需核对：'+counts.map(f=>f.label+'='+String(f.value??'未核算')+' ['+f.sourceRef+']').join('；')+'。不自动取整或择一。');
+ if(counts.length)warnings.push((membraneConfiguration.status==='pass'?'规模表膜配置算术核对通过（理论需求不等于设计装填数）：':'规模表膜配置仍需核对：')+counts.map(f=>f.label+'='+String(f.value??'未核算')+' ['+f.sourceRef+']').join('；')+'。'+membraneConfiguration.interpretation);
  if(scaleSheet){const formula=scaleSheet.getCell('J37').formula||'',designBasis=/COUNT\(F44,F40,J36\)/.test(formula)?'回收率':/C39-C39\//.test(formula)?'浓缩倍率':null;if(!projectContext&&designBasis)projectContext={designBasis,source:scaleSheet.name+'!J37 原有选择公式'};const literal=formula.match(/\(C39-C39\/(\d+(?:\.\d+)?)[+]C44\)[*]1000\/F36\/C40/);if(projectContext?.designBasis==='浓缩倍率'&&literal&&Number(literal[1])>=1&&!facts.some(f=>f.document==='scale'&&f.key==='concentrationFactor'&&f.usable))facts.push({id:'scale-inline-factor-J37',document:'scale',scope:'node',key:'concentrationFactor',label:'浓缩倍率（本表所选设计公式原值）',value:literal[1],unit:'倍',source:scaleSheet.name+'!J37',formula,derived:true,templateReference:false,usable:true});}
- return {revision:FLOW_REVISION,primary,facts,sourceObservations,candidates,differences,warnings,projectContext,engineering:source.engineering,projectEquipment:source.projectEquipment,costRows:source.rows.map(r=>({...r,confirmation:'仅模板参考，未据此布置阀门仪表或确认数量'})),sourceHashes:{proposal:fingerprint(proposal),scale:fingerprint(scale)}};
+ return {revision:FLOW_REVISION,primary,facts,sourceObservations,candidates,differences,warnings,projectContext,engineering:source.engineering,membraneConfiguration,projectEquipment:source.projectEquipment,costRows:source.rows.map(r=>({...r,confirmation:'仅模板参考，未据此布置阀门仪表或确认数量'})),sourceHashes:{proposal:fingerprint(proposal),scale:fingerprint(scale)}};
 }
 async function readScaleEvidenceOptional(bytes){const {default:JSZip}=await import('jszip');const {readProjectPackage}=await import('./membrane-ledger-package.mjs');return readProjectPackage(await JSZip.loadAsync(bytes));}

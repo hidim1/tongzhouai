@@ -3,7 +3,7 @@ export function validateManualQuantity(quantity){
  if(quantity!==null&&(typeof quantity!=='number'||!Number.isFinite(quantity)||quantity<0||quantity>1e9||Math.abs(quantity*10-Math.round(quantity*10))>1e-6))throw Error('数量须为非负数，最多一位小数；留空表示待确认');
  return quantity;
 }
-export function quantityVersions(versions,auditId){return Object.fromEntries(versions.filter(v=>v.bomAudit?.auditId===auditId).map(v=>[v.bomAudit.viewId,{id:v.id,revision:v.revision||0,quantities:Object.fromEntries(v.rows.filter(r=>r.quantityOverride).map(r=>[r.bomSource.rowId,r.quantity]))}]));}
+export function quantityVersions(versions,auditId){return Object.fromEntries(versions.filter(v=>v.bomAudit?.auditId===auditId).map(v=>[v.bomAudit.viewId,{id:v.id,revision:v.revision||0,acceptance:v.bomAudit.quantityAcceptance||null,costWriteback:v.bomAudit.costWriteback||null,details:Object.fromEntries(v.rows.filter(r=>r.detailOverrides).map(r=>[r.bomSource.rowId,Object.fromEntries(Object.keys(r.detailOverrides).map(key=>[key,r[key]||'']))])),quantities:Object.fromEntries(v.rows.filter(r=>r.quantityOverride).map(r=>[r.bomSource.rowId,r.quantity]))}]));}
 export function updateManualQuantity(version,{rowId,quantity,revision}){
  validateManualQuantity(quantity);
  if(!Number.isSafeInteger(revision)||revision!==(version.revision||0))throw Object.assign(Error('清单已在其他页面更新，请刷新后再修改'),{status:409});

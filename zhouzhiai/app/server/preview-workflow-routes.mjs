@@ -1,12 +1,15 @@
 import {storeProjectPrices} from './membrane-project-equipment.mjs';
+import {technicalProjectContext} from './membrane-technical-context.mjs';
 import {store,getProject,uid,save as saveWorkspace} from './store.mjs';
 import {directionInput,detailedBudget,updateBudget,versionChanged,extraCategories,filesSnapshot} from './preview-workflow.mjs';
 import {redact} from './provider.mjs';
 import {estimateParameters,parameterKey,estimateReferences} from './preview-estimate.mjs';
 import {recoverEstimate} from './preview-estimate-recovery.mjs';
 import {installStepOne} from './membrane-step-one-routes.mjs';
-import {installBomAudit} from './membrane-bom-routes.mjs';
+import {hasCurrentQuantityAcceptance,canCompileTechnicalDraft} from '../shared/membrane-technical-eligibility.mjs';
+import {adoptionResult,installBomAudit} from './membrane-bom-routes.mjs';
 import {installFlowDraft} from './membrane-flow-routes.mjs';
+import {installSourceBackfill} from './membrane-source-backfill-routes.mjs';
 const string={type:'string'},strings={type:'array',items:string};
 const schema={type:'object',additionalProperties:false,required:['summary','sections','issues'],properties:{summary:string,sections:{type:'array',items:{type:'object',additionalProperties:false,required:['title','body','fileIds'],properties:{title:string,body:string,fileIds:strings}}},issues:strings}};
 export function installWorkflow(app,{db,save,askAI,cancelAI,artifact,fileContext,imageInputs}){
@@ -15,6 +18,7 @@ export function installWorkflow(app,{db,save,askAI,cancelAI,artifact,fileContext
  installStepOne(app,{idle});
  installBomAudit(app,{db,save,idle,askAI,cancelAI});
  installFlowDraft(app,{db,save,idle,askAI,cancelAI});
+ installSourceBackfill(app,{db,save,idle,askAI,cancelAI});
  app.post('/api/preview/projects/:id/estimate',(req,res)=>{
   const p=getProject(req.params.id);idle(p.id);const parameters=estimateParameters(req.body.parameters||{}),files=structuredClone(p.files);
   const j={id:uid('estimate'),projectId:p.id,type:'ai-estimate',parameters,status:'running',createdAt:new Date().toISOString(),phase:'AI 正在分析需求、配置档次与成本依据',files:[]};db.jobs.push(j);save();res.json(j);
@@ -50,15 +54,16 @@ export function installWorkflow(app,{db,save,askAI,cancelAI,artifact,fileContext
  app.post('/api/preview/versions/:id/documents',(req,res)=>{
   const v=version(req.params.id);idle(v.projectId);
   if(v.mode==='demo')throw new Error('演示方案不生成真实技术文件');
-  if(v.status!=='reviewed')throw new Error('请先核对并保存清单；不能据未核对方案生成技术文件');
+  if(!canCompileTechnicalDraft(v))throw new Error('请先采用当前部件数量清单，再编制技术初稿');
+  const assertQuantitySource=()=>{if(hasCurrentQuantityAcceptance(v)){const audit=db.jobs.find(j=>j.id===v.bomAudit.auditId&&j.projectId===v.projectId&&j.type==='bom-audit');if(!audit)throw Error('核对记录不存在，请重新核对');adoptionResult(getProject(v.projectId),audit,db);}};assertQuantitySource();
   const message=req.body.message??'';if(typeof message!=='string'||message.length>4000)throw Error('投标材料补充要求不能超过4000字');
   const p=getProject(v.projectId),files=structuredClone(p.files),source=structuredClone(v),budget=detailedBudget(source),revision=v.revision||0;
   const j={id:uid('scheme-doc'),projectId:p.id,versionId:v.id,type:'scheme-documents',status:'running',createdAt:new Date().toISOString(),phase:'正在基于本方案编制投标材料',files:[]};db.jobs.push(j);save();res.json(j);
   void(async()=>{try{
-   const result=await askAI(j.id,`基于已核对方案编制投标材料初稿，并检查新招标要求、清单、预算之间的矛盾与遗漏。不要修改清单，不另起一套材料清单。引用文件的fileIds只能来自下列文件。没有依据的参数或合规承诺标待确认。缺失预算不能声称报价完整。新附件与方案生成时附件不同必须指出需要重新分析。不访问其他目录或网络。\n用户补充要求（仅限本轮投标材料）：${JSON.stringify(message)}\n部件核对来源：${JSON.stringify(source.bomAudit||null)}\n方案方向：${JSON.stringify(source.direction||null)}\n方案清单：${JSON.stringify(source.rows.filter(r=>r.action!=='删除').map(({name,spec,material,quantity,unit,fileIds,reason})=>({name,spec,material,quantity,unit,fileIds,reason})))}\n预算核对：${JSON.stringify(budget)}\n应编制文件：${JSON.stringify(source.documents)}\n生成清单时的附件：${JSON.stringify(source.sourceFiles||[])}\n当前附件：${JSON.stringify(fileContext(files))}`,schema,imageInputs(files),()=>{},'low');
+   const result=await askAI(j.id,`基于已采用的部件数量清单编制投标技术材料初稿。数量采用不等于规格选型、工程或价格已审批；保留所有待确认项；不得补造数量、型号、价格或承诺。并检查新招标要求、清单、预算之间的矛盾与遗漏。不要修改清单，不另起一套材料清单。引用文件的fileIds只能来自下列文件。没有依据的参数或合规承诺标待确认。缺失预算不能声称报价完整。新附件与方案生成时附件不同必须指出需要重新分析。不访问其他目录或网络。\n用户补充要求（仅限本轮投标材料）：${JSON.stringify(message)}\n步骤一已知工程字段、单位和独立公式结果：${JSON.stringify(technicalProjectContext(p,source))}\n部件核对来源：${JSON.stringify(source.bomAudit||null)}\n方案方向：${JSON.stringify(source.direction||null)}\n方案清单：${JSON.stringify(source.rows.filter(r=>r.action!=='删除').map(({name,spec,material,quantity,unit,fileIds,reason})=>({name,spec,material,quantity,unit,fileIds,reason})))}\n预算核对：${JSON.stringify(budget)}\n应编制文件：${JSON.stringify(source.documents)}\n生成清单时的附件：${JSON.stringify(source.sourceFiles||[])}\n当前附件：${JSON.stringify(fileContext(files))}`,schema,imageInputs(files),()=>{},'low');
    if(j.status==='cancelled')return;
    if(!result.sections?.length||result.sections.some(s=>!s.title||!s.body||s.fileIds.some(id=>!files.some(f=>f.id===id))))throw new Error('技术文件引用或内容校验失败');
-   if((v.revision||0)!==revision)throw new Error('方案在生成中发生变更，请重新生成技术文件');
+   if((v.revision||0)!==revision)throw new Error('方案在生成中发生变更，请重新生成技术文件');assertQuantitySource();
    const body=[result.summary,...result.sections.map(s=>`${s.title}\n${s.body}\n依据：${s.fileIds.map(id=>files.find(f=>f.id===id)?.name).join('、')||'待补充依据'}`),'待确认与审查事项',...result.issues].join('\n\n');
    const f=await artifact(p.name+'_'+v.name+'_技术响应与标书初稿','docx',body,[],[],'本方案版本的AI技术初稿，需人工审批');
    if(j.status==='cancelled')return;

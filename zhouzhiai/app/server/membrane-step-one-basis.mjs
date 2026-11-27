@@ -1,6 +1,7 @@
 // Add a small, explicit input/control sheet without rewriting any original
 // worksheet formatting, media, material references or independent process formula.
 import {coilLoopFormula} from '../shared/membrane-coil-selection.mjs';
+import {coilCaseDesign} from '../shared/membrane-case-design.mjs';
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const number=s=>typeof s==='string'&&s.trim()!==''&&Number.isFinite(Number(s))?Number(s):null;
 const text=(cell,value)=>`<c r="${cell}" t="inlineStr"><is><t>${escape(value)}</t></is></c>`;
@@ -44,7 +45,7 @@ export async function addCoilBasisSheet(zip,paths,node,kind){
 }
 // The flow-draft export retains the original sheet set. Keep the selected basis
 // directly in the two existing checking formulas rather than adding a control sheet.
-export async function addCoilBasisInline(zip,paths,node,kind){
+export async function addCoilBasisInline(zip,paths,node,kind,conditions={}){
  if(kind!=='scale')return;const main=paths.get('规模计算表');if(!main)throw Error('原表工艺参数页不匹配');
  const v=node?.values||{},basis=node?.review?.values?.designBasis,factor=number(v.concentrationFactor);
  const area=basis==='回收率'?'F44':basis==='浓缩倍率'&&factor!==null&&factor>=1?`IF(AND(COUNT(C39,C44,F36,C40)=4,C39>=0,C44>=0,F36>0,C40>0),(C39-C39/${factor}+C44)*1000/F36/C40,"")`:'""';
@@ -58,9 +59,33 @@ export async function addCoilBasisInline(zip,paths,node,kind){
  if(labelCell?.[1]?.includes('t="s"')){const ss=zip.file('xl/sharedStrings.xml');if(ss){const items=[...(await ss.async('string')).matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)];label=items[Number(label.match(/<v>(\d+)<\/v>/)?.[1])]?.[1]||'';}}
  label=label.replace(/<[^>]+>/g,'').replace(/\s/g,'');
  if(/平均通量4倍/.test(label)&&['J40*F36/1000','F36*J40/1000'].includes(j49?.replace(/\$/g,'').replace(/\s/g,'')||''))xml=patchFormula(xml,'J49','J40*F36/1000*4');
+ const chosenFactor=number(node?.review?.values?.feedAverageFactor);
+ if(chosenFactor!==null){
+  if(chosenFactor<3||chosenFactor>5||Math.abs(chosenFactor*10-Math.round(chosenFactor*10))>1e-7)throw Error('批次平均通量供液系数须为3–5，最多一位小数');
+  if((conditions.C8??v.C8)!=='批次式'||!(number(v.F14)>0&&number(v.F14)<=40))throw Error('该供液系数仅明确用于≤40bar批次工况，其他口径待确认');
+  const current=xml.match(/<c\b[^>]*\br="J49"[^>]*>([\s\S]*?)<\/c>/)?.[1]?.match(/<f\b[^>]*>([\s\S]*?)<\/f>/)?.[1]?.replace(/\$/g,'').replace(/\s/g,'');
+  const product=current?.replace(/^IF\(COUNT\(J40,F36\)=2,(J40\*F36\/1000\*[\d.]+),(?:&quot;&quot;|"")\)$/i,'$1');
+  const previousFactor=product?.match(/^J40\*F36\/1000\*(\d+(?:\.\d+)?)$/)?.[1];
+  if(!previousFactor||Number(previousFactor)<3||Number(previousFactor)>5||!label.includes('平均通量'+previousFactor+'倍'))throw Error('原表平均通量公式未匹配，不能推测替换');
+  xml=patchFormula(xml,'J49','J40*F36/1000*'+chosenFactor);
+  xml=xml.replace(/<c\b([^>]*\br="I49"[^>]*)>([\s\S]*?)<\/c>/,(_,attrs)=>'<c'+attrs.replace(/\s+t="[^"]*"/g,'')+' t="inlineStr"><is><t>设计进料流量（平均通量'+chosenFactor+'倍）</t></is></c>');
+ }
  // The full feed requirement uses the experimental twofold flux times two.
  // This is explicit in the existing process case and engineering audit.
  const j48=xml.match(/<c\b[^>]*\br="J48"[^>]*>([\s\S]*?)<\/c>/)?.[1]?.match(/<f\b[^>]*>([\s\S]*?)<\/f>/)?.[1];
  if(j48&&['J40*K48/1000','K48*J40/1000'].includes(j48.replace(/\$/g,'').replace(/\s/g,'')))xml=patchFormula(xml,'J48','IF(COUNT(J40,K48)=2,J40*K48/1000*2,"")');
  zip.file(main,xml);
+}
+// Keep the estimate in the existing cleaning row only after its scope was chosen.
+// Never promote it to the separately stored actual cleaning working point.
+export async function addCaseEstimateInline(zip,paths,node,kind){
+ if(kind!=='scale')return;
+ const r=node?.review?.values||{},caseDesign=coilCaseDesign(node?.values||{},r);
+ if(number(r.cipFlow)!==null||caseDesign.cleaning.applicableFlow===null)return;
+ const file=paths.get('规模计算表');if(!file)return;let xml=await zip.file(file).async('string');
+ const expression=r.cipSizingMethod==='中大型卷式膜准则估算'?'IF(COUNT(J39)=1,J39*0.05*20,"")':String(caseDesign.cleaning.applicableFlow);
+ function replace(address,body){let count=0;xml=xml.replace(new RegExp('<c\\b([^>]*\\br="'+address+'"[^>]*?)\\s*/>|<c\\b([^>]*\\br="'+address+'"[^>]*?)>[\\s\\S]*?</c>'),(_,a,b)=>{count++;return '<c'+(a||b).replace(/\s+t="[^"]*"/g,'')+'>'+body+'</c>';});if(count!==1)throw Error('原表清洗估算位置不匹配');}
+ replace('J50','<f>'+escape(expression)+'</f>');
+ replace('I50','<is><t>设计进料流量（按准则估算清洗流量，非实测）</t></is>');
+ xml=xml.replace(/<c\b([^>]*\br="I50"[^>]*)>/,(_,attrs)=>'<c'+attrs+' t="inlineStr">');zip.file(file,xml);
 }

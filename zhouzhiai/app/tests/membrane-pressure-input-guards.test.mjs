@@ -1,0 +1,10 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {evaluateGuidelineSelection} from '../shared/membrane-guideline-selection.mjs';
+import {evaluateModulePipes} from '../shared/membrane-module-pipe-selection.mjs';
+import {projectModuleOptions} from '../src/membrane-module-options.mjs';
+test('卷式膜两处型号相冲突必须阻断，主型号空白不静默借选型声明',()=>{for(const type of ['卷式纳滤','卷式反渗透']){let r=evaluateGuidelineSelection(type,{F10:'DS99K-8040CT-V3'},{sel_product:'OTHER-8040'});assert(r.hardConflicts.some(c=>c.id==='model-declaration-conflict'));r=evaluateGuidelineSelection(type,{}, {sel_product:'DS99K-8040CT-V3'});assert(r.checks.some(c=>c.id==='model-declaration-pending'&&c.status==='pending'));assert.equal(r.selectedComponentInputs.model,null);}});
+test('钢管参考表不把304L、316Ti或型号中数字误认成已覆盖牌号',()=>{const p={id:'P1',service:'循环',size:'DN100',pressure:'PN40',flow:'100',flowCondition:'液体实际m³/h',limitBasis:'规模计算表对应工况',dutyBasis:'Synthetic boundary input',materialBasis:'Synthetic explicit material conditions',designPressure:'25'};for(const material of ['304L','316Ti','1316L','A304','2205/2507']){const o=evaluateModulePipes([{...p,material}],{type:'卷式纳滤'})[0];assert.equal(o.wall,null,material);assert.equal(o.candidates.length,0,material);}for(const material of ['316L','SS316L','SUS316L'])assert(evaluateModulePipes([{...p,material}],{type:'卷式纳滤'})[0].wall,material);});
+test('已核实新模块仅追加，不改变原13项名称与相对顺序',()=>{assert.deepEqual(projectModuleOptions,['多介质预处理','中空超滤','陶瓷超滤','卷式纳滤','卷式反渗透','螯合树脂','电渗析','双极膜','冷冻结晶','MBR','EDI','高密池','板框','管式膜','DTRO']);});
+
+import fs from 'node:fs';import {normalizeStepOne,stepOneIssues} from '../shared/membrane-step-one.mjs';
+test('型号冲突不只展示提醒，还阻止后端确认步骤一',()=>{const d=JSON.parse(fs.readFileSync(new URL('./fixtures/membrane-project-equipment.json',import.meta.url)));const node=d.processRoutes.nodes[0];node.type='卷式纳滤';node.values.F10='DS99K-8040CT-V3';node.review.values.sel_product='CONFLICT-8040';assert(stepOneIssues(normalizeStepOne(d)).some(i=>i.key===node.id+'-sel_product'));node.review.values.sel_product=node.values.F10;assert(!stepOneIssues(normalizeStepOne(d)).some(i=>i.key===node.id+'-sel_product'));});
