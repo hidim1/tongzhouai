@@ -1,6 +1,17 @@
 // Product entitlements are evaluated from the authenticated account, never request headers/body.
-export const membraneMembers = Object.freeze(['zhouzhi01','zhouzhi02','zhouzhi03','zhouzhi04','zhouzhi05','zhouzhi08','zhouzhi09','zhouzhi10']);
+export const membraneMembers = Object.freeze(['zhouzhi01','zhouzhi02','zhouzhi03','zhouzhi04','zhouzhi05','zhouzhi08','zhouzhi09','zhouzhi10','zhouzhics']);
 const allowed = new Set(membraneMembers);
+export const knowledgeMembers = Object.freeze(membraneMembers.filter(name=>!['zhouzhi09','zhouzhi10'].includes(name)));
+const knowledgeAccounts = new Set(knowledgeMembers);
+export function knowledgeAllowed(user) {
+  if(user) return user.role === 'admin' || user.role === 'member' && knowledgeAccounts.has(user.username);
+  return process.env.ZHOUZHI_MEMBER_MODE !== '1' || knowledgeAccounts.has(process.env.ZHOUZHI_MEMBER_USERNAME);
+}
+export function knowledgeRouteAllowed(req,user) {
+  if(knowledgeAllowed(user)) return true;
+  let p; try {p=decodeURIComponent(req.path);} catch {return false;}
+  return !/^\/api\/knowledge(?:\/|$)/.test(p);
+}
 export function membraneAllowed(user) {
   if(user) return user.role === 'admin' || user.role === 'member' && allowed.has(user.username);
   return process.env.ZHOUZHI_MEMBER_MODE !== '1' || allowed.has(process.env.ZHOUZHI_MEMBER_USERNAME);
@@ -14,7 +25,7 @@ export function membraneRouteAllowed(req,user) {
 export function memberWorkspacePayload(req,value) {
   if(req.path === '/api/bootstrap') {
     const membrane=membraneAllowed();
-    return {...value,capabilities:{...value.capabilities,membrane},...(!membrane?{projects:[],jobs:[],sessions:[]}:{} )};
+    return {...value,capabilities:{...value.capabilities,membrane,knowledge:knowledgeAllowed()},...(!membrane?{projects:[],jobs:[],sessions:[]}:{} )};
   }
   if(req.path === '/api/preview/state' && !membraneAllowed()) {
     return {...value,jobs:(value.jobs||[]).filter(j=>j.type==='general'&&j.sessionId),versions:[],images:[],templates:[],archived:(value.archived||[]).filter(x=>x.type==='sessions')};

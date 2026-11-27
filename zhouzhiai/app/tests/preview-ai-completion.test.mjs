@@ -97,6 +97,12 @@ test('无效格式只纠正一次，保留原任务，不重复联网和生成�
  assert.equal(threads.length,2);assert.equal(threads[0].params.config.web_search,'live');assert.equal(threads[1].params.config.web_search,'disabled');
  assert.match(turns[1].params.input[0].text,/不要重复联网/);assert.match(turns[1].params.input[0].text,/上一轮结果/);f.complete('completed');
 });
+test('最终阶段名误写成JSON字段时只做严格结构纠正，不重跑工具且保留未通过结论',async t=>{
+ const {taskAuditSchema:schema}=await import('../server/assistant-workflow.mjs');const verdict={ready:false,checks:[{id:'request',status:'missing',reason:'尚有遗漏，须补齐'}]};
+ const f=fixture(t,{results:[{...verdict,final_answer:'错误增加的字段'},{...verdict,sources:[]}]}),tools={definitions:[{name:'check_source'}],execute(){throw Error('格式纠正不应执行工具');}};
+ const result=await askAI('test-'+seq,'核对原始要求',schema,[],undefined,'low',{timeoutMs:0,completeOnFinal:true,privateResult:true,allowWebSearch:true,tools});assert.deepEqual(result,verdict);
+ const threads=f.calls.filter(c=>c.method==='thread/start'),turns=f.calls.filter(c=>c.method==='turn/start');assert.equal(turns.length,2);assert.equal(threads[0].params.dynamicTools.length,1);assert.equal(threads[1].params.dynamicTools,undefined);assert.equal(threads[1].params.config.web_search,'disabled');assert.match(turns[1].params.input[0].text,/\["ready","checks","sources"\]/);assert.match(turns[1].params.input[0].text,/不是本轮JSON字段/);assert.match(turns[1].params.input[0].text,/不能为了通过格式/);f.complete('completed');
+});
 test('未完成任务仍可手动停止，并忽略迟到结果',async t=>{
  const f=fixture(t);const result=f.start();const rejected=assert.rejects(result,/已停止任务/);await flush();await cancelAI('test-'+seq);await rejected;f.item();f.complete('completed');
  assert.equal(f.calls.filter(c=>c.method==='interrupt').length,1);

@@ -2,8 +2,9 @@
 import fs from 'node:fs';import path from 'node:path';
 import {KnowledgeStore,KNOWLEDGE_PARSER_VERSION} from './knowledge-store.mjs';
 import {knowledgeAnswerInstructions} from './knowledge-ai.mjs';
-export const knowledgeReferenceInstructions='设备说明、安装、使用、维护和故障排查问题，可调用zhouzhi_knowledge读取已入库供应商资料。桌面智能体和对话使用同一知识来源。简单闲聊不读取知识库。'+knowledgeAnswerInstructions;
-export function knowledgeAvailable(dataDir){return !!dataDir&&fs.existsSync(path.join(dataDir,'knowledge/knowledge.sqlite3'));}
+import {knowledgeAllowed} from './member-permissions.mjs';
+export const knowledgeReferenceInstructions=knowledgeAllowed()?'设备说明、安装、使用、维护和故障排查问题，可调用zhouzhi_knowledge读取已入库供应商资料。桌面智能体和对话使用同一知识来源。简单闲聊不读取知识库。'+knowledgeAnswerInstructions:'';
+export function knowledgeAvailable(dataDir){return knowledgeAllowed()&&!!dataDir&&fs.existsSync(path.join(dataDir,'knowledge/knowledge.sqlite3'));}
 export function knowledgeTerms(query){
  if(typeof query!=='string'||!query.trim()||query.length>240)throw Error('请用简短的设备名称、型号或知识点查询');
  const clean=query.toLowerCase().replace(/请问|一下|为什么|怎么|如何|什么|知识库|帮我|关于|有没有|告诉我|说明一下|的|是|了|吗|呢/g,' ');
@@ -13,6 +14,7 @@ export function knowledgeTerms(query){
 }
 function snippet(text,terms){const lower=text.toLowerCase(),positions=terms.map(t=>lower.indexOf(t)).filter(n=>n>=0),start=Math.max(0,(positions.length?Math.min(...positions):0)-180);return {text:text.slice(start,start+1800),offset:start,truncated:start>0||text.length>start+1800};}
 export function knowledgeLookup(dataDir,{query,offset=0,limit=5}){
+ if(!knowledgeAllowed())throw Error('当前账号无权读取膜设备知识库');
  if(!Number.isSafeInteger(offset)||offset<0||offset>500||!Number.isSafeInteger(limit)||limit<1||limit>8)throw Error('读取范围无效');
  const terms=knowledgeTerms(query);if(!terms.length)return {sources:[],note:'未提取到明确查询词，请提供设备名称、型号或具体知识点。'};
  const store=new KnowledgeStore({dataDir,readOnly:true});try{

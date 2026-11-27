@@ -19,6 +19,7 @@ export function directionInput(body){
  return {industry:p.industry,routes:[...p.routes],capacity:p.capacity,compliance:p.compliance,explosion_proof:p.explosion_proof,explosion_class:p.explosion_proof?'pending':''};
 }
 export function directionContext(d){
+ if(d?.kind==='project-input-v1')return JSON.stringify({id:d.id,source:'已确认的步骤一项目输入',stepOne:d.stepOne,targetCost:null,note:'按工艺节点原顺序和逐节点参数选配，不合并同类节点。步骤一输入不是AI估算，不含已审核价格或完整设备选型；文件与输入矛盾必须指出并澄清。'});
  if(!d)return '旧版本未记录初步方案方向；不得补造初始估算。';
  return JSON.stringify({id:d.id,industry:d.estimate.industry_name,routes:d.estimate.route_names,capacity:d.parameters.capacity,compliance:d.parameters.compliance,qualityRequirements:requirementNames(d.parameters),customerRequirements:d.parameters.requirementNotes||'',purpose:d.parameters.purpose||'',explosionProof:d.parameters.explosion_proof,tier:d.option.name||d.tier,configurationIntent:d.option.configuration||d.option.description||'配置要求待细化',targetCost:d.targetCost,estimateCost:d.option.total_cost,costRange:d.option.cost_low==null?null:[d.option.cost_low,d.option.cost_high],estimateKind:d.estimate.kind||'legacy-rules',costBasis:d.option.lines?.map(l=>({category:l.category,configuration:l.configuration,source:l.source,basis:l.basis,quantityBasis:l.quantityBasis}))||[],pending:d.option.missing||[],note:'这是初步选型与档次约束，不是招标事实。上传资料中的明确要求优先，若冲突须指出并列为待确认；不得为符合成本而忽略技术要求，也不得把粗估组件数量直接当作新清单数量。'});
 }

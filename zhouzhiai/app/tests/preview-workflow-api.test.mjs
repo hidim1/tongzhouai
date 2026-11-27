@@ -38,7 +38,7 @@ test('方案流程API：方向约束→AI清单→详细核算→技术文件→
  const state=async()=> (await request('/preview/state')).data;
  const wait=async id=>{for(let i=0;i<100;i++){const j=(await state()).jobs.find(j=>j.id===id);if(j.status!=='running'){assert.equal(j.status,'completed',j.error);return j;}await new Promise(r=>setTimeout(r,20));}throw Error('test job timeout');};
  const p=newProject('隔离流程测试');p.files=[{id:'test-file',name:'需求.txt',text:'需要两台316L泵',status:'parsed',size:20}];
- let r=await request(`/preview/projects/${p.id}/assemble`,{mode:'live'});assert.equal(r.status,400);assert.match(r.data.error,/先完成快速估算/);
+ let r=await request(`/preview/projects/${p.id}/assemble`,{mode:'live'});assert.equal(r.status,400);assert.match(r.data.error,/先确认步骤一/);
  const parameters={industry:'pharma',routes:['uf'],capacity:1,compliance:'gmp',explosion_proof:false};
  assert.equal((await request(`/preview/projects/${p.id}/direction`,{parameters,tier:'mid',targetCost:200})).status,400);
  r=await request(`/preview/projects/${p.id}/estimate`,{parameters});const estimateJob=await wait(r.data.id);
@@ -78,4 +78,13 @@ test('方案流程API：方向约束→AI清单→详细核算→技术文件→
  assert.equal(p.estimates.length,before);assert.equal(p.activeDirectionId,oldDirection);failEstimate=false;holdEstimate=true;
  r=await request(`/preview/projects/${p.id}/estimate`,{parameters});await new Promise(r=>setTimeout(r,30));
  assert.equal((await request(`/preview/jobs/${r.data.id}/cancel`,{})).data.status,'cancelled');assert.equal(p.estimates.length,before);assert.equal(p.activeDirectionId,oldDirection);
+ // The replacement Step One enters the actual assembly path with ordered, repeated module inputs, without an AI estimate.
+ {const {catalog}=await import('../shared/membrane-step-one-catalog.mjs');const {moduleFields}=await import('../shared/membrane-step-one.mjs');const {randomUUID}=await import('node:crypto');
+  const np=newProject('新步骤一合成链路');np.files=structuredClone(p.files);const values={};for(const f of catalog.schema.fields)if(!f.auto)values[f.cell]=f.checklist?'':f.options?f.options[0]:f.type==='number'?String(Math.max(f.min??1,1)):'合成输入';values.F5='3';
+  const nodes=['卷式纳滤','陶瓷超滤','卷式纳滤'].map((type,i)=>({id:'route-'+randomUUID(),type,values:Object.fromEntries(moduleFields(type).map(f=>[f.cell,f.options?f.options[0]:f.type==='number'?String(f.cell==='C10'?77+i:Math.max(f.min??1,1)):'合成模块'+i]))}));
+  const draft={values,processRoutes:{nodes}};r=await request(`/preview/projects/${np.id}/step-one/confirm`,{expectedRevision:0,draft});assert.equal(r.status,200,r.data.error);const nd=r.data.direction;assert.equal(nd.targetCost,null);assert.deepEqual(nd.estimate.route_names,['卷式纳滤','陶瓷超滤','卷式纳滤']);
+  const prior=calls.length;r=await request(`/preview/projects/${np.id}/assemble`,{mode:'live'});assert.equal(r.status,200,r.data.error);const job=await wait(r.data.id),nv=(await state()).versions.find(v=>v.id===job.versionId);assert.equal(nv.direction.kind,'project-input-v1');assert.equal(nv.direction.stepOne.orderedModules[0].inputs.find(f=>f.field==='C10').value,'77');assert(calls.slice(prior).some(s=>s.includes('已确认的步骤一项目输入')&&s.includes('浓缩倍率')));
+  draft.processRoutes.nodes[0].values.C10='99';r=await request(`/preview/projects/${np.id}/step-one`,{expectedRevision:1,draft},'PUT');assert.equal(r.status,200);assert.equal((await request(`/preview/projects/${np.id}/assemble`,{mode:'live'})).status,409);assert.equal(nv.direction.stepOne.orderedModules[0].inputs.find(f=>f.field==='C10').value,'77');
+ }
+
 });

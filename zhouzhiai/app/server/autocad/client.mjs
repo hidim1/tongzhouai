@@ -6,14 +6,20 @@ function configuration(){
 }
 export async function submitCad(file,{action='inspect',edits=[],requestId,timeoutMs=900000,signal}={}){
  const c=configuration(),format=path.extname(file).slice(1).toLowerCase();const call=async(url,options={})=>{const r=await fetch(c.origin+url,{...options,headers:{...c.headers,...options.headers},signal:AbortSignal.any([AbortSignal.timeout(15000),...(signal?[signal]:[])])});const value=await r.json();if(!r.ok)throw Object.assign(Error(value.error||'图纸处理未完成'),{code:value.code||'CAD_UNAVAILABLE'});return value;};
- const job=await call('/v1/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,format,data:fs.readFileSync(file).toString('base64'),edits,...(requestId?{requestId}:{})})});let current=job;const started=Date.now();
+ if(signal?.aborted)throw Error('图纸处理已取消');
+ // Obtain the accepted job ID even when the caller cancels during submission.
+ // Otherwise a lost POST response could leave an untracked native task running.
+ const accepted=await fetch(c.origin+'/v1/jobs',{method:'POST',headers:{...c.headers,'Content-Type':'application/json'},body:JSON.stringify({action,format,data:fs.readFileSync(file).toString('base64'),edits,...(requestId?{requestId}:{})}),signal:AbortSignal.timeout(15000)});const job=await accepted.json();if(!accepted.ok)throw Object.assign(Error(job.error||'图纸处理未完成'),{code:job.code||'CAD_UNAVAILABLE'});let current=job;const started=Date.now();
+ let stopping;const stop=()=>stopping??=fetch(c.origin+'/v1/jobs/'+job.id,{method:'DELETE',headers:c.headers,signal:AbortSignal.timeout(5000)}).catch(()=>{});const onAbort=()=>{void stop();};signal?.addEventListener('abort',onAbort,{once:true});if(signal?.aborted)void stop();
+ try{
  while(['queued','running'].includes(current.status)){
-  if(signal?.aborted||Date.now()-started>timeoutMs){await fetch(c.origin+'/v1/jobs/'+job.id,{method:'DELETE',headers:c.headers,signal:AbortSignal.timeout(5000)}).catch(()=>{});throw Error(signal?.aborted?'图纸处理已取消':'图纸任务尚未完成，原图已保留，可稍后重试');}
+  if(signal?.aborted||Date.now()-started>timeoutMs){await stop();throw Error(signal?.aborted?'图纸处理已取消':'图纸任务尚未完成，原图已保留，可稍后重试');}
   await new Promise(r=>setTimeout(r,400));current=await call('/v1/jobs/'+job.id);
  }
- if(current.status!=='completed')throw Object.assign(Error(current.error||'图纸处理未完成'),{code:current.errorCode||'CAD_PROCESS_FAILED'});
+ if(signal?.aborted)throw Error('图纸处理已取消');if(current.status!=='completed')throw Object.assign(Error(current.error||'图纸处理未完成'),{code:current.errorCode||'CAD_PROCESS_FAILED'});
  const download=async name=>{if(!current.result.artifacts[name])throw Error('图纸成果不存在');const r=await fetch(c.origin+'/v1/jobs/'+job.id+'/artifacts/'+name,{headers:c.headers,signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('图纸成果读取失败');const bytes=Buffer.from(await r.arrayBuffer()),expected=current.result.artifacts[name];if(bytes.length!==expected.bytes||createHash('sha256').update(bytes).digest('hex')!==expected.sha256)throw Error('图纸成果校验失败');return bytes;};
  return{job:current,inspection:JSON.parse((await download('drawing.json')).toString('utf8')),download};
+ }catch(error){if(['queued','running'].includes(current.status))await stop();throw error;}finally{signal?.removeEventListener('abort',onAbort);}
 }
 export async function extractCadDocument(file){
  const{inspection:r}=await submitCad(file);return{text:r.text,parseNote:'已读取图纸文字、图层、块及对象标识。图元数不等于设备或物料数量；外部参照、尺寸与三维实体仍须核对。'+r.notes.join(' '),cad:{stats:r.stats,truncated:r.truncated,layers:r.layers,blocks:r.blocks,textEntities:r.entities.filter(e=>e.text).map(({handle,type,layer,text,layout})=>({handle,type,layer,text,layout}))}};

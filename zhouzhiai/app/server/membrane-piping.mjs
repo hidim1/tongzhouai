@@ -1,0 +1,12 @@
+import {derivePiping} from '../shared/membrane-piping.mjs';
+export function pipingLedger(review,graph){
+ const detail=derivePiping(review.pipeDetails,review),parts=[],entries=[];
+ const entry=(record,type,quantity,name,unit,model,material,source,row,sheet)=>{const id=`piping-${type}-${record.id}`,tag=null,internalId=id,known=quantity!==null&&quantity>0||type==='PP'&&record.graphPresent===true,metadata={PIPE_ID:record.pipeId||record.id,DN:record.size||'',PN:record.pressure||'',WALL:record.wall?String(record.wall.thickness):'',MATERIAL:material||'',BASIS:source||'',OWNER:record.owner||'',LINK:record.link||record.endpoint||''};
+  if(known)parts.push({id,tag,internalId,name,type,cores:null,quantity:1,measure:quantity,origin:'piping',metadata,ruleIds:['PROJECT-PIPING'],link:record.link||record.endpoint});
+  entries.push({key:id,row:null,piping:true,partType:type,section:type==='IF'?'客户接口（接口点）':'逐段管路与连接件',name,unit,configuration:quantity===null?'missing-data':quantity===0?'excluded':'design',quantity,quantityBasis:source||'缺少本项目明确依据，不采用原示例值',partIds:known?[id]:[],tags:[],quantityMode:'sum-measure',model,material,brand:'',unitPrice:null,priceSource:'',amount:null,referenceMaterial:null,selectionStatus:'设计提案；不是客户设备供货数量'});
+ };
+ for(const [index,p]of detail.pipes.entries()){p.graphPresent=!!p.linkInfo&&!!graph&&graph.connections.some(e=>e.from===p.linkInfo.from&&e.to===p.linkInfo.to);if(p.linkInfo&&graph&&!p.graphPresent){p.quantity=p.flangeQuantity=p.clampQuantity=null;p.pending.push('所选管段不在当前已明确的工艺图配置中，数量暂不计入');}
+  const row=index+5,model=[p.size,p.pressure,p.wall?`壁厚${p.wall.thickness}mm`:null].filter(Boolean).join(' / '),name=p.linkInfo?.label||'位置待确认',source=[p.source,p.wall?.sources?.join('、'),p.wall?'原表壁厚查取，适用性待工程复核':null].filter(Boolean).join('；');entry(p,'PP',p.quantity,'管路（'+name+'）','m',model,p.material,source,row,'管段明细');entry(p,'FL',p.flangeQuantity,'法兰（'+name+'）','片',model,p.material,p.source,row,'管段明细');entry(p,'CP',p.clampQuantity,'卡箍（'+name+'）','个',model,p.material,p.clampRule==='shells-x4'?p.source+'；规模计算表!N100:N107：本次明确单组膜壳数×4':p.source,row,'管段明细');}
+ for(const[index,i]of detail.interfaces.entries()){const p=i.pipe||{};entry({...i,size:p.size,pressure:p.pressure,wall:p.wall},'IF',i.quantity,'客户接口 '+i.id+' '+i.equipment,'处',[p.size,p.pressure,i.connectionType,i.direction].filter(Boolean).join(' / '),p.material||'',i.source,index+5,'客户接口');}
+ return{detail,parts,entries};
+}

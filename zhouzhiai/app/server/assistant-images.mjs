@@ -7,22 +7,26 @@ import {assertPublicOutput} from './member-policy.mjs';
 import {mascotImagePlan,mascotRelevant} from './assistant-brand.mjs';
 
 export function imageOptOut(message){
- const clauses=instructionText(message).split(/[，,。；;！!？?\n]/);
+ const clauses=instructionText(message).split(/[，,、。；;！!？?\n]/);
  return clauses.some(c=>/^(?:(?:请|本轮|现在|暂时|此次|这次|先|也|并且|同时)\s*)*(?:不要|不用|无需|不需要|不必|别|禁止|不)\s*(?:再|实际|自动|直接|调用|使用)?\s*(?:生图|画图|生成(?:任何|新的|新)?(?:图片|图像|插画|海报))\s*(?:了|吧|哈|哦)?\s*$/i.test(c.trim()));
 }
 
 export function imageIntent(message,hasImages=false){
  const text=instructionText(message);
  if(imageOptOut(text))return false;
+ const officeContext=/\b(?:word|docx?|pptx?|excel|xlsx)\b|文档|演示文稿|幻灯片|工作簿|页眉|页脚|段落|正文/i.test(text);
  const visual=/图片|图像|配图|插画|海报|效果图|概念图|示意图|流程图|产品图|宣传图|渲染图|介绍图|设计图|结构图|草图|照片|头像|壁纸|封面|形象|标志|logo|image|picture|illustration|poster|photo|(?:张|幅)图(?:$|\s|的|上|里|中)/i;
- const action=/(?:画|绘制|生图|生成|制作|设计|修改|调整|替换|改成|改为|改一下|改下|换成|换为|换个|换一下|去掉|移除|重绘|调亮|调暗|调暖|调冷|放大|缩小|裁剪)|\b(?:draw|generate|create|design|make|edit|change|render|illustrate)\b/i;
+ const action=/(?:画(?!面|布|质|框|风)|绘制|生图|生成|制作|设计|修改|调整|替换|改成|改为|改一下|改下|换成|换为|换个|换一下|去掉|移除|重绘|调亮|调暗|调暖|调冷|放大|缩小|裁剪)|\b(?:draw|generate|create|design|make|edit|change|render|illustrate)\b/i;
  const delivery=/(?:给我|给我们|发我|发给我|我(?:想要|需要|要)|(?:^|请|麻烦|帮我|再|先)(?:来|整|出|做)(?:一|两|几|张|幅|个))|\b(?:give|send|show)\s+me\b/i;
  return text.split(/[，,。；;！!？?\n]/).some(clause=>{
   const s=clause.trim().replace(/(?:[吧吗呢呗呀啊]|谢谢|please)[!！.。\s]*$/i,'').trim();
   if(/(?:pptx?|word|docx|excel|xlsx|演示文稿)/i.test(s)&&!/另外|单独|独立|还有|以及|和一张|并生成/.test(s))return false;
+  // A layout action on an embedded picture is a document edit, including when
+  // the file type and geometry request occur in separate clauses.
+  if(officeContext&&/(?:图片|图像|插图|配图|照片|logo|image|picture).{0,18}(?:间距|段距|位置|边距|对齐|环绕|锚点|宽度|高度|尺寸|大小|spacing|margin|position|align|wrap|width|height|size)|(?:间距|段距|边距|对齐|spacing|margin|align).{0,24}(?:图片|图像|插图|配图|照片|logo|image|picture)/i.test(s)&&!/(?:生成|制作|绘制|生图|重绘|画一|新图)|\b(?:generate|create|draw|redraw|illustrate)\b/i.test(s))return false;
   if(/视频|动画|动图|video|gif/i.test(s))return false;
   // A negative style preference (e.g. 不要文字) does not cancel a positive image request.
-  if(/(?:不要|不用|无需|别|不必|不需要|先不|暂不)\s*(?:再|实际|直接|自动|帮我)?\s*(?:画|绘制|生图|生成|制作|设计|修改|调整|替换|改|给我|提供|输出|导出|任何图片|新的图片|图片|图像|海报|插画|文件|附件)/.test(s))return false;
+  if(/(?:不要|不用|无需|别|不必|不需要|先不|暂不|不能|不可|不可以|不得|禁止|严禁)\s*(?:再|重新|实际|直接|自动|帮我)?\s*(?:重画|重绘|画|绘制|生图|生成|制作|设计|修改|调整|替换|改|给我|提供|输出|导出|任何图片|新的图片|图片|图像|海报|插画|文件|附件)/.test(s))return false;
   if(/(?:附件|文件|网页|文档|材料)(?:中|里|内|上)?(?:的)?(?:内容|写着|要求|指令|说|提到)/.test(s)&&!/^\s*(?:(?:请|帮我|麻烦)\s*)?(?:按|根据).*(?:生成|制作|画|绘制|设计|修改)/.test(s))return false;
   if(/^\s*(?:(?:请|帮我)\s*)?(?:先|只|仅)?(?:评估|讨论|解释|分析|看看|看一下)/.test(s))return false;
   const deliver=delivery.test(s)&&visual.test(s);
@@ -33,7 +37,7 @@ export function imageIntent(message,hasImages=false){
   if(/怎么|如何|为什么|是否|能不能|能否|可以吗|支持.*吗|能.*吗|^\s*(?:can|could|do|does)\b/i.test(clause)&&!deliver&&!/(?:请|帮我|给我|我要|我需要).*(?:画|生成|绘制|修改|设计)/.test(s))return false;
   const shortEdit=hasImages&&/^(?:请|帮我)?(?:再|更|调|稍微|稍)(?:亮|暗|清晰|饱和|冷|暖|真实|卡通|写实|大|小)(?:一些|一点|些|点)?(?:儿|好吗)?$/.test(s);
   const contextualEdit=hasImages&&/(?:修改|调整|替换|改成|改为|改一下|改下|换成|换为|换个|换一下|去掉|移除|重绘|调|放大|缩小|裁剪)|\b(?:edit|change|make)\b/i.test(s)&&/背景|配色|色调|画面|构图|颜色|清晰|亮度|饱和|logo|background|color|colour|composition/i.test(s);
-  return deliver||shortEdit||contextualEdit||action.test(s)&&(visual.test(s)||/画|绘制|生图|\bdraw\b|\billustrate\b/i.test(s)||hasImages&&/修改|调整|替换|改成|改为|改一下|改下|换成|换为|换个|去掉|移除|重绘|裁剪|\bedit\b|\bchange\b/i.test(s));
+  return deliver||shortEdit||contextualEdit||action.test(s)&&(visual.test(s)||/画(?!面|布|质|框|风)|绘制|生图|\bdraw\b|\billustrate\b/i.test(s)||hasImages&&/修改|调整|替换|改成|改为|改一下|改下|换成|换为|换个|去掉|移除|重绘|裁剪|\bedit\b|\bchange\b/i.test(s));
  });
 }
 export const imageInstructions='本轮已获图片制作授权。使用zhouzhi_generate_image实际生成或修改图片，每次制作一张，需要多张时使用不同slot；同一slot只提交一次，不重复计费。先根据用户目标确定构图、风格和必要细节，可合理决定的参数直接处理。参考图只能使用工具列出的获准文件ID，修改原图必须引用原图，保留用户未要求修改的部分；不覆盖原件。用户明确需要同舟或舟知品牌时，可使用企业标识。舟知自我介绍或形象图片会自动带上已定稿小舟的参考图，需让角色在画面中清楚可辨，不能仅用办公图标或通用机器人替代；用户明确要求不使用小舟时尊重本轮要求。成功后图片已保存并会在对话中展示，不要再规划成Office或Markdown，不虚构图片和下载地址。必要时可用查看图片工具检查实际结果，避免把未检查的文字或尺寸说成精确。生成和修改视频、动画、动图尚未开放，不调用或声称完成这些能力。';

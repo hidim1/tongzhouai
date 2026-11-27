@@ -26,15 +26,7 @@ button:disabled{opacity:.5;cursor:wait}
 .bubble{position:absolute;right:4px;bottom:194px;width:max-content;max-width:228px;padding:9px 12px;background:#fffffff5;box-shadow:0 4px 16px #24496417;border:1px solid #cde5ed;border-radius:13px;font-size:12px;line-height:1.5;pointer-events:none;animation:appear .2s ease-out}
 .bubble:after{content:"";position:absolute;right:48px;bottom:-5px;width:8px;height:8px;background:#fff;border-right:1px solid #cde5ed;border-bottom:1px solid #cde5ed;transform:rotate(45deg)}
 body:has(#panel:not([hidden])) .bubble{display:none}
-.interactions{position:absolute;left:12px;bottom:27px;width:144px;padding:10px;border:1px solid #cde5ed;border-radius:14px;background:#fffffff5;box-shadow:0 4px 16px #24496417;animation:appear .15s ease-out;font-size:11px}
-.gesture-row,.directions,.rest-row{display:flex;align-items:center;gap:2px}
-.interactions button{padding:6px 4px;border-radius:6px;white-space:nowrap}
-.interactions button:hover{background:#eaf5fa;color:#008eaf}
 .gesture-row button{flex:1}
-.directions{border-top:1px solid #e8f0f5;margin-top:6px;padding-top:6px}
-.directions button{flex:1}
-.rest-row{justify-content:space-between;padding-top:5px}
-.interactions button.selected{background:#e3f3fa;color:#008eaf}
 .panel{position:absolute;left:12px;right:12px;bottom:218px;padding:13px 15px 10px;border-radius:16px;border:1px solid #cde5ed;background:#fffffffa;box-shadow:0 5px 18px #14364c20;animation:appear .16s ease-out}
 .panel:after{content:"";position:absolute;right:75px;bottom:-7px;width:12px;height:12px;background:#fff;border-right:1px solid #cde5ed;border-bottom:1px solid #cde5ed;transform:rotate(45deg)}
 header{display:flex;align-items:center;gap:7px}
@@ -69,7 +61,6 @@ footer{display:flex;justify-content:space-between;align-items:center;margin-top:
 .character[data-three-ready=true] #character-canvas{opacity:1}
 .character[data-three-ready=true] .pose{display:none}
 .character.rotating #pet{cursor:move}
-.tip-settings{display:flex;gap:4px;border-top:1px solid #e5eff4;margin-top:5px;padding-top:5px}.tip-settings button{flex:1}.tip-settings [aria-pressed=true]{color:#008eaf;background:#eaf6fa}
 .bubble.knowledge{width:326px;max-width:326px;padding:11px 13px;max-height:270px;user-select:text;cursor:default}
 .tip-heading{display:flex;align-items:flex-start;gap:7px;font-weight:600;line-height:1.5;color:#173e5e}.tip-heading span{flex:1}.tip-heading button{font-weight:400;color:#7a96a5;font-size:16px;padding:0 1px;line-height:20px}
 .tip-scroll{max-height:164px;overflow-y:auto;overscroll-behavior:contain;white-space:pre-line;scrollbar-width:thin;scrollbar-color:#b9d4de transparent;padding-right:4px;margin:6px 0;font-size:11px;line-height:1.65}

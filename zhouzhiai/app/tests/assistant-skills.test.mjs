@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createSkillRuntime,skillReview,recordSkillOutcomes} from '../server/assistant-skills.mjs';
 import {createAssistantTools} from '../server/assistant-tools.mjs';
-import {createAssistant} from '../server/preview-assistant.mjs';
+import {createAssistant} from './helpers/assistant-artifact-storage.mjs';
 import {publicPayload} from '../server/member-policy.mjs';
 import {taskAuditSchemaFor,updateTaskPlan} from '../server/assistant-workflow.mjs';
 import {matchesOutputSchema} from '../server/preview-result.mjs';
@@ -76,7 +76,7 @@ test('work lifecycle passes loaded instructions to analysis and audit without ad
   const s={id:'skills-'+mode,interactionMode:mode,files:[],messages:[]},db={sessions:[s],jobs:[]},calls=[];
   const api=createAssistant({db,save(){},askAI:async(...a)=>{calls.push(a);if(a[2].properties.ready){assert.match(a[1],/workflows/);return{ready:true,checks:[{id:'request',status:'passed',reason:'完整规划'}]};}if(mode==='work'){assert.match(a[6].deliveryInstructions,/工作规范 文档制作/);return{answer:'文件已生成。',files:[{title:'通知',format:'docx',body:'正文'}]};}return{answer:'你好。'};},cancelAI:async()=>{},steerAI:async()=>false,fileContext:x=>x,imageInputs:()=>[],artifact:async(_t,_f,_b,_c,_r,_s,_p,_a,o)=>{o.onContentVerified({checked:true});return{id:o.artifactId,name:'通知.docx'};}});
   await api.submit(s.id,{message:mode==='work'?'生成一个Word工作通知':'你好'});
-  for(let i=0;i<150&&!['completed','failed'].includes(db.jobs[0].status);i++)await new Promise(r=>setImmediate(r));
+  for(let i=0;i<150&&!['completed','failed'].includes(db.jobs[0].status);i++)await new Promise(r=>setTimeout(r,2));
   assert.equal(db.jobs[0].status,'completed',db.jobs[0].error);
   if(mode==='work'){assert.equal(calls.length,2);assert.equal(db.jobs[0].checkpoint.skills.outcomes[0].status,'verified');assert.ok(skillReview(db.jobs[0])[0].checks.length);}
   else{assert.equal(calls.length,1);assert.equal(db.jobs[0].checkpoint.skills,undefined);assert.ok(!calls[0][6].tools.definitions.some(s=>s.name==='zhouzhi_skills'));}

@@ -6,6 +6,7 @@ import mammoth from "mammoth";
 import WordExtractor from "word-extractor";
 import { load } from "cheerio";
 import { extractText, getDocumentProxy } from "unpdf";
+import {readFormulaCaches} from './office-formula-cache.mjs';
 import {readPresentation,readWorkbook,officePackage} from './office-package.mjs';
 import {
   Document,
@@ -62,7 +63,8 @@ export async function extractDocument(file) {
   if (ext === ".xlsx") {
     const zip=await officePackage(file),visualContent=Object.keys(zip.files).some(n=>/^xl\/(?:charts|drawings|media)\//.test(n));
     const wb = new ExcelJS.Workbook();
-    try{await wb.xlsx.readFile(file);}catch{return{...await readWorkbook(file),cellMetadataVersion:2,visualContent,visualMetadataVersion:2};}
+    try{await wb.xlsx.readFile(file);}catch{return{...await readWorkbook(file),cellMetadataVersion:3,visualContent,visualMetadataVersion:2};}
+    const formulaCaches=await readFormulaCaches(zip);
     const sheets = wb.worksheets.map((s) => {
       const rows = [],metadata=[];
       s.eachRow((row) => {
@@ -70,7 +72,9 @@ export async function extractDocument(file) {
         row.eachCell((cell) => {
           let value = cell.value;
           const formula=cell.formula,numberFormat=cell.numFmt;
-          const cached=formula?cell.result:value;
+          const cache=formulaCaches.get(s.name)?.get(cell.address);
+          const cached=formula?(cell.result??(cache?.formula===formula&&(cache.numeric||cache.emptyString)?cache.value:undefined)):value;
+          if(formula)value=cached;
           const kind=cached instanceof Date?'date':cached?.error?'error':typeof cached;
           const raw=cached instanceof Date?cached.toISOString():cached?.error||cached?.text||cached?.richText?.map(r=>r.text).join('')||cached;
           metadata.push({address:cell.address,type:kind,value:raw??null,numberFormat,...(formula?{formula,cachedResult:true,cacheMissing:cached===undefined||cached===null}:{})});
@@ -92,7 +96,7 @@ export async function extractDocument(file) {
       return { name: s.name, rows, cells:metadata };
     });
     return {
-      sheets,cellMetadataVersion:2,visualContent,visualMetadataVersion:2,
+      sheets,cellMetadataVersion:3,visualContent,visualMetadataVersion:2,
       text: sheets
         .map(
           (s) =>

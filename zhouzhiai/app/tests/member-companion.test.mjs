@@ -3,11 +3,11 @@ const require=createRequire(import.meta.url),{createCompanion,workspaceSender,cl
 function fixture(t){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zhouzhi-pet-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));fs.writeFileSync(path.join(dir,'installation.enc'),'retained activation');
  const windows=[];class Window extends EventEmitter{constructor(options){super();this.options=options;this.position=[options.x||0,options.y||0];this.visible=false;this.webContents=new EventEmitter();Object.assign(this.webContents,{mainFrame:{url:''},sent:[],send:(channel,value)=>this.webContents.sent.push({channel,value}),isDestroyed:()=>false,setWindowOpenHandler:fn=>this.openHandler=fn,session:{setPermissionRequestHandler:fn=>this.permissions=fn,webRequest:{onBeforeRequest:fn=>this.requests=fn}}});windows.push(this);}isDestroyed(){return false;}getPosition(){return this.position;}setPosition(x,y){this.position=[x,y];}showInactive(){this.visible=true;}show(){this.visible=true;}hide(){this.visible=false;}restore(){}focus(){this.focused=true;}setIgnoreMouseEvents(v){this.ignore=v;}async loadFile(p){this.webContents.mainFrame.url=new URL('file://'+p).href;}destroy(){this.destroyed=true;}}
  class Tray extends EventEmitter{setToolTip(){}setContextMenu(value){this.menu=value;}destroy(){this.destroyed=true;}}
- const ipc=new EventEmitter();ipc.handle=(n,f)=>(ipc.handles??={})[n]=f;ipc.removeHandler=n=>delete ipc.handles[n];const menu={buildFromTemplate:items=>({items,popup(){}})};
+ const ipc=new EventEmitter();ipc.handle=(n,f)=>(ipc.handles??={})[n]=f;ipc.removeHandler=n=>delete ipc.handles[n];const menu={buildFromTemplate:items=>(menu.latest={items,popup(){}})};
  const main=new Window({});main.webContents.mainFrame.url='http://example.test/';main.webContents.getURL=()=>main.webContents.mainFrame.url;
  const app={getPath:()=>dir,quit(){app.quitCalled=true;}},screen={getPrimaryDisplay:()=>({workArea:{x:0,y:0,width:1440,height:900}}),getAllDisplays:()=>[{workArea:{x:0,y:0,width:1440,height:900}}],getCursorScreenPoint:()=>({x:500,y:600})};
- const controller=createCompanion({app,BrowserWindow:Window,Tray,Menu:menu,ipcMain:ipc,screen,mainWindow:main,origin:()=> 'http://example.test'});t.after(()=>controller.destroy());const pet=windows[1];
- const evt=w=>({sender:w.webContents,senderFrame:w.webContents.mainFrame});return{dir,controller,pet,main,ipc,app,evt,screen};
+ const controller=createCompanion({app,BrowserWindow:Window,Tray,Menu:menu,ipcMain:ipc,screen,mainWindow:main,origin:()=> 'http://example.test',root:dir});t.after(()=>controller.destroy());const pet=windows[1];
+ const evt=w=>({sender:w.webContents,senderFrame:w.webContents.mainFrame});return{dir,controller,pet,main,ipc,app,evt,screen,menu};
 }
 test('desktop bridge enforces sender/frame/origin and the local mascot cannot navigate to outside pages',t=>{
  const f=fixture(t),event=f.evt(f.main);assert.equal(workspaceSender(event,f.main,'http://example.test'),true);assert.equal(workspaceSender({...event,senderFrame:{url:'http://evil.test/'}},f.main,'http://example.test'),false);
@@ -33,8 +33,45 @@ test('desktop position is clamped to visible work areas including negative-coord
  const displays=[{workArea:{x:0,y:0,width:1440,height:900}},{workArea:{x:-1920,y:0,width:1920,height:1080}}];assert.deepEqual(clampPosition({x:1400,y:850},displays),{x:1080,y:420});assert.deepEqual(clampPosition({x:-1800,y:300},displays),{x:-1800,y:300});assert.deepEqual(clampPosition({x:99999,y:99999},displays),{x:1080,y:420});
 });
 
+test('bundled 3D model bridge accepts only the local mascot and preserves activation',async t=>{
+ const f=fixture(t),read=f.ipc.handles['zhouzhi-companion:model'];
+ const folder=path.join(f.dir,'companion/assets');fs.mkdirSync(folder,{recursive:true});
+ const model=Buffer.alloc(20);model.write('glTF');model.writeUInt32LE(2,4);model.writeUInt32LE(20,8);model.writeUInt32LE(0,12);model.write('JSON',16);
+ fs.writeFileSync(path.join(folder,'zhouzhi-v18.glb'),model);
+ await assert.rejects(read(f.evt(f.main)),/请求无效/);
+ await assert.rejects(read({...f.evt(f.pet),senderFrame:{url:f.pet.webContents.mainFrame.url}}),/请求无效/);
+ const bytes=await read(f.evt(f.pet),'../../installation.enc');assert.deepEqual(Buffer.from(bytes),model);
+ assert.equal(fs.readFileSync(path.join(f.dir,'installation.enc'),'utf8'),'retained activation');
+ // Cached local bytes do not turn the API into a general-purpose file reader.
+ fs.writeFileSync(path.join(folder,'zhouzhi-v18.glb'),'changed');assert.deepEqual(Buffer.from(await read(f.evt(f.pet))),model);
+ f.controller.destroy();assert.equal(f.ipc.handles['zhouzhi-companion:model'],undefined);
+});
+
+test('invalid local model fails safely; blob access is restricted to embedded images',async t=>{
+ const f=fixture(t);fs.mkdirSync(path.join(f.dir,'companion/assets'),{recursive:true});
+ fs.writeFileSync(path.join(f.dir,'companion/assets/zhouzhi-v18.glb'),Buffer.alloc(20));
+ await assert.rejects(f.ipc.handles['zhouzhi-companion:model'](f.evt(f.pet)),/形象文件无效/);
+ const check=(url,resourceType)=>{let result;f.pet.requests({url,resourceType},v=>result=v);return result.cancel;};
+ assert.equal(check('https://outside.test/model.glb','fetch'),true);
+ assert.equal(check('blob:null/local-texture','image'),false);
+ assert.equal(check('blob:null/bitmap-texture','xhr'),false);
+ assert.equal(check('blob:null/code','script'),true);
+ assert.equal(check('file:///private/account.json','fetch'),true);
+});
+
 test('show brings a saved mascot back into the current display work area',t=>{
  const f=fixture(t);f.pet.setPosition(-900,900);f.controller.show();assert.deepEqual(f.pet.getPosition(),[0,420]);
+});
+
+test('quiet and proactive bubble preferences move to the tray and retain encrypted activation',t=>{
+ const f=fixture(t),choose=label=>f.menu.latest.items.find(i=>i.label===label);
+ assert.equal(choose('主动说话').checked,true);assert.equal(choose('安静陪伴').checked,false);
+ choose('主动说话').click();choose('安静陪伴').click();
+ const state=f.pet.webContents.sent.at(-1).value;
+ assert.equal(state.proactiveBubbles,false);assert.equal(state.resting,true);
+ const saved=JSON.parse(fs.readFileSync(path.join(f.dir,'companion.json')));
+ assert.equal(saved.proactiveBubbles,false);assert.equal(saved.resting,true);
+ assert.equal(fs.readFileSync(path.join(f.dir,'installation.enc'),'utf8'),'retained activation');
 });
 
 test('catalog is not resent with status polling and tip preferences do not change activation',t=>{
@@ -53,7 +90,7 @@ test('knowledge tips still appear after autonomous idle actions and never submit
  const {runInNewContext}=await import('node:vm');let time=1000000,sequence=0,listener,sends=0;const timers=new Map(),nodes=new Map();
  function node(id){if(!nodes.has(id))nodes.set(id,{id,hidden:['panel','interactions','bubble'].includes(id),value:'',children:[],ownText:'',get textContent(){return this.ownText+this.children.map(c=>c.textContent).join('');},set textContent(v){this.ownText=v;this.children=[];},append(...items){this.children.push(...items);},dataset:{},classList:{add(){},remove(){},toggle(){}},setAttribute(){},addEventListener(){},focus(){},getBoundingClientRect:()=>({left:0,top:0,right:174,bottom:184,width:174}),click(){this.onclick?.();}});return nodes.get(id);}
  const set=(fn,ms,repeat=false)=>{const id=++sequence;timers.set(id,{fn,at:time+ms,ms,repeat});return id;},tick=ms=>{const end=time+ms;for(;;){const row=[...timers].sort((a,b)=>a[1].at-b[1].at)[0];if(!row||row[1].at>end)break;time=row[1].at;timers.delete(row[0]);if(row[1].repeat)timers.set(row[0],{...row[1],at:time+row[1].ms});row[1].fn();}time=end;};
- const bridge={ignoreMouse(){},drag(){},action(){},send:async()=>{sends++;return{ok:true};},onState:fn=>listener=fn};
+ const bridge={ignoreMouse(){},drag(){},action(){},send:async()=>{sends++;return{ok:true};},onState:fn=>listener=value=>fn({...value,proactiveBubbles:false})};
  const source=fs.readFileSync(new URL('../member-client/companion/renderer.js',import.meta.url),'utf8');runInNewContext(source,{window:{zhouzhiPet:bridge,matchMedia:()=>({matches:false}),addEventListener(){}},document:{hidden:false,createElement:tag=>node('dynamic-'+(++sequence)),getElementById:node,querySelectorAll:()=>[],addEventListener(){}},Date:{now:()=>time},Math:Object.assign(Object.create(Math),{random:()=>.5}),setTimeout:(fn,ms)=>set(fn,ms),setInterval:(fn,ms)=>set(fn,ms,true),clearTimeout:id=>timers.delete(id),clearInterval:id=>timers.delete(id),crypto:{randomUUID:()=> 'fixture-id'}});
  const tip={id:'a'.repeat(24),text:'不同型号、厚度隔板分开存放，做好标识。',title:'隔板保存说明',label:'正文'};listener({state:'idle',mode:'chat',tipsEnabled:true,tips:[tip]});tick(119999);assert.equal(node('bubble').hidden,true);listener({state:'thinking',mode:'chat',tipsEnabled:true,tips:[tip]});tick(1);assert.equal(node('bubble').hidden,true);listener({state:'idle',mode:'chat',engaged:true,tipsEnabled:true,tips:[tip]});tick(15000);assert.equal(node('bubble').hidden,true);listener({state:'idle',mode:'chat',tipsEnabled:false,tips:[tip]});tick(15000);assert.equal(node('bubble').hidden,true);listener({state:'idle',mode:'chat',tipsEnabled:true,tips:[tip]});node('message').value='unfinished draft';tick(15000);assert.equal(node('bubble').hidden,true);assert.equal(node('message').value,'unfinished draft');node('message').value='';tick(15000);assert.equal(node('bubble').hidden,false);assert.ok(node('bubble').textContent.includes(tip.text));assert.equal(sends,0);const buttons=node('bubble').children.at(-1).children;buttons[0].click();assert.equal(node('message').value,'');assert.equal(sends,0);assert.equal(node('panel').hidden,true);assert.equal(node('bubble').hidden,false);assert.ok(node('bubble').textContent.includes(tip.text));assert.equal(node('bubble').children[2].hidden,true);node('bubble').children.at(-1).children[2].click();assert.equal(node('bubble').children[2].hidden,false);
 });

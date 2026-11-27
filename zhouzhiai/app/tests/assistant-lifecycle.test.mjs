@@ -4,9 +4,33 @@ import {createAssistant} from '../server/preview-assistant.mjs';
 import {recoveryInfo} from '../server/assistant-recovery.mjs';
 import {requestClarification} from '../server/assistant-clarify.mjs';
 import {taskPlan,runTaskLoop} from '../server/assistant-workflow.mjs';
+test('明确继续自身恢复任务不会被自己的pendingRecovery挡住，含重启后已排队状态',async()=>{
+ for(const persisted of [false,true]){
+  const s={id:'own',interactionMode:'chat',files:[],messages:[],pendingRecovery:{jobId:'resume-own',kind:'repair_failed'},queuePaused:true},j={id:'resume-own',sessionId:'own',type:'general',interactionMode:'chat',message:'解释完成率',status:persisted?'queued':'failed',canResume:!persisted,resumeRequested:persisted,fileIds:[],files:[],checkpoint:{version:1,stage:'analysis'}},db={sessions:[s],jobs:[j]};let calls=0;
+  const api=createAssistant({db,save(){},fileContext:()=>[],imageInputs:()=>[],cancelAI:async()=>{},steerAI:async()=>false,askAI:async()=>{calls++;return{answer:'已继续'};}});
+  if(persisted)api.resume(s.id);else api.continue(j.id);for(let i=0;i<30&&j.status!=='completed';i++)await new Promise(r=>setImmediate(r));assert.equal(j.status,'completed');assert.equal(calls,1);assert.equal(s.pendingRecovery,undefined);
+ }
+});
+test('自身恢复放行不跨越另一任务的恢复门槛，也不把普通排队当作明确继续',async()=>{
+ for(const kind of ['other','not-explicit']){
+  const s={id:'held',interactionMode:'chat',files:[],messages:[],pendingRecovery:{jobId:kind==='other'?'different':'self'},queuePaused:true},j={id:'self',sessionId:'held',type:'general',interactionMode:'chat',message:'解释',status:kind==='other'?'failed':'queued',canResume:true,fileIds:[],files:[],checkpoint:{}},other={id:'different',sessionId:'held',type:'general',interactionMode:'chat',status:'failed'},db={sessions:[s],jobs:kind==='other'?[j,other]:[j]};let calls=0;
+  const api=createAssistant({db,save(){},fileContext:()=>[],imageInputs:()=>[],cancelAI:async()=>{},steerAI:async()=>false,askAI:async()=>{calls++;return{answer:'不应开始'};}});if(kind==='other')api.continue(j.id);else api.resume(s.id);
+  for(let i=0;i<15;i++)await new Promise(r=>setImmediate(r));assert.equal(calls,0);assert.equal(j.status,'queued');assert.equal(s.pendingRecovery.jobId,kind==='other'?'different':'self');
+ }
+});
 const flush=()=>new Promise(r=>setImmediate(r));
 const settled=async()=>{for(let i=0;i<5;i++)await flush();};
 const verdict=status=>({ready:status==='passed',checks:[{id:'request',status,reason:status==='passed'?'要求已覆盖':'缺少业务口径'}]});
+test('取消清理未结束就恢复队列，清理后仍继续；未恢复时不能自动越过暂停',async()=>{
+ for(const resumeEarly of [true,false]){
+  const s={id:'s',interactionMode:'chat',files:[],messages:[]},db={sessions:[s],jobs:[]};let release,calls=0;
+  const api=createAssistant({db,save(){},cancelAI:async()=>{},steerAI:async()=>false,askAI:async()=>{calls++;if(calls===1)await new Promise(r=>release=r);return{answer:'下一条独立消息已处理'};},artifact(){throw Error('不应生成文件');},fileContext:()=>[],imageInputs:()=>[]});
+  await api.submit('s',{message:'第一条',requestId:'cancel_first_0001'});await settled();await api.submit('s',{message:'排队的第二条',requestId:'cancel_second_0001'});await api.stop(db.jobs[0].id);
+  if(resumeEarly)api.resume('s');release();await settled();
+  assert.equal(db.jobs[0].status,'cancelled');assert.equal(db.jobs[0].answer,undefined);assert.equal(db.jobs[1].status,resumeEarly?'completed':'queued');assert.equal(calls,resumeEarly?2:1);assert.equal(db.jobs.length,2);assert.equal(s.messages.filter(m=>m.role==='assistant').length,resumeEarly?1:0);
+  if(!resumeEarly){api.resume('s');await settled();assert.equal(db.jobs[1].status,'completed');assert.equal(calls,2);}
+ }
+});
 function fixture(askAI){
  const s={id:'s',messages:[],files:[]},db={sessions:[s],jobs:[]},interrupts=[];
  const api=createAssistant({db,save(){},askAI:(...args)=>askAI(...args),steerAI:async()=>false,cancelAI:async id=>{interrupts.push(id);},artifact:async()=>{throw Error('本测试不应生成文件');},fileContext:()=>[],imageInputs:()=>[]});
@@ -65,6 +89,12 @@ test('原件选择不明确时不调用模型；序号回答保留来源范围�
 test('已有执行记录的续跑排队任务不能改写消息和旧交付授权',()=>{
  const f=fixture(async()=>({answer:'不运行'}));const j={id:'resume-j',sessionId:'s',type:'general',status:'queued',message:'原任务',files:[],fileIds:[],resumeRequested:true,checkpoint:{analysisDraft:{answer:'保留草稿'}}};f.db.jobs.push(j);f.s.queuePaused=true;
  assert.throws(()=>f.api.edit('s',j.id,'替换为另一任务'),/续跑任务/);assert.equal(j.message,'原任务');assert.equal(j.checkpoint.analysisDraft.answer,'保留草稿');
+});
+test('翻译选择混合原件后继续同一个任务并收缩来源，不能只靠一段聊天假装已交付',async()=>{
+ let calls=0;const f=fixture(async(_id,_prompt,schema)=>{calls++;if(schema.properties.ready)return verdict('passed');return{answer:'这是译文正文。',files:[]};});
+ f.s.files.push({id:'a',name:'说明.docx',text:'开机检查'},{id:'b',name:'说明.pdf',text:'开机检查'});
+ await f.api.submit('s',{message:'把这个文件翻译成英文'});await settled();const j=f.db.jobs[0];assert.equal(j.status,'waiting_user');assert.equal(calls,0);
+ await f.api.submit('s',{message:'2'});await settled();assert.equal(f.db.jobs.length,1);assert.deepEqual(j.taskContract.sourceFileIds,['b']);assert.deepEqual(j.deliveryFormats,['docx']);assert.equal(j.editOnly,false);assert.deepEqual(j.fileIds,['b']);assert.notEqual(j.status,'completed');assert.equal(j.files.length,0);
 });
 test('迟到资料读取不能写入新attempt的覆盖或证据记录',async()=>{
  const {createAssistantTools}=await import('../server/assistant-tools.mjs');let active=true,resolve;

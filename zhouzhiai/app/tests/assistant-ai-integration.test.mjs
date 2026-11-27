@@ -13,7 +13,7 @@ after(()=>fs.rmSync(dir,{recursive:true,force:true}));
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 async function until(predicate){for(let i=0;i<50;i++){if(predicate())return;await flush();}assert.ok(predicate(),'expected lifecycle state did not arrive');}
 let sequence=0;
-function harness(t,{holdInterrupt=false,steerFails=false}={}){
+function harness(t,{holdInterrupt=false,steerFails=false,resumeError=null}={}){
  const original={connect:previewAI.connect,request:previewAI.request,interrupt:previewAI.interrupt,respond:previewAI.respond};
  const prefix='integration-'+(++sequence),threadId=prefix+'-thread',turns=[],calls=[],responses=[];let releaseInterrupt;
  const session={id:prefix,files:[],messages:[]},db={sessions:[session],jobs:[]};
@@ -21,6 +21,7 @@ function harness(t,{holdInterrupt=false,steerFails=false}={}){
  previewAI.respond=(id,value)=>responses.push({id,value});
  previewAI.request=async(method,params)=>{
   calls.push({method,params});
+  if(method==='thread/resume'&&resumeError)throw Error(resumeError);
   if(method==='thread/start'||method==='thread/resume')return{thread:{id:threadId}};
   if(method==='turn/start'){const id=prefix+'-turn-'+(turns.length+1);turns.push({id,params});return{turn:{id}};}
   if(method==='turn/steer'){if(steerFails)throw Error('transport rejected steer');return{turnId:params.expectedTurnId};}
@@ -37,6 +38,22 @@ function harness(t,{holdInterrupt=false,steerFails=false}={}){
  const clarify=()=>previewAI.emit('approval',{id:prefix+'-question',method:'item/tool/call',params:{threadId,turnId:turns.at(-1).id,tool:'zhouzhi_clarify',callId:prefix+'-call',arguments:{question:'这段介绍是给哪类读者看的？',options:['采购负责人','技术团队']}}});
  return{assistant,session,db,turns,calls,responses,emit,final,clarify,release:()=>releaseInterrupt?.()};
 }
+
+test('丢失本机会话记录仅在开始回合前恢复一次，工具权限和任务保持原范围',async t=>{
+ const h=harness(t,{resumeError:'no rollout found for thread id missing-synthetic'});
+ h.session.interactionMode='chat';await h.assistant.submit(h.session.id,{message:'先回复准备完成'});await until(()=>h.turns.length===1);h.final('准备完成');await until(()=>h.db.jobs[0].status==='completed');h.session.chatConversation.threadId='missing-synthetic';h.calls.length=0;h.turns.length=0;
+ await h.assistant.submit(h.session.id,{message:'先回复准备完成'});await until(()=>h.turns.length===1);
+ assert.equal(h.calls.filter(c=>c.method==='thread/resume').length,1);
+ const fresh=h.calls.filter(c=>c.method==='thread/start');assert.equal(fresh.length,1);assert.ok(fresh[0].params.dynamicTools.length);assert.equal(fresh[0].params.sandbox,'read-only');
+ assert.equal(h.session.chatConversation.threadId,h.turns[0].params.threadId);assert.equal(h.db.jobs.length,2);
+ h.final('测试成功');await until(()=>h.db.jobs[1].status==='completed');assert.equal(h.turns.length,1);
+ assert.equal(h.db.jobs[1].checkpoint.responseRecoveries[0].code,'AI_HISTORY_UNAVAILABLE');
+});
+test('恢复会话的授权错误不改为新会话也不重试',async t=>{
+ const h=harness(t,{resumeError:'403 forbidden'});h.session.interactionMode='chat';await h.assistant.submit(h.session.id,{message:'准备'});await until(()=>h.turns.length===1);h.final('准备完成');await until(()=>h.db.jobs[0].status==='completed');h.calls.length=0;h.turns.length=0;
+ await h.assistant.submit(h.session.id,{message:'测试'});await until(()=>h.db.jobs[1]?.status==='failed');
+ assert.equal(h.calls.filter(c=>c.method==='thread/resume').length,1);assert.equal(h.calls.filter(c=>c.method==='thread/start').length,0);assert.equal(h.turns.length,0);
+});
 
 test('真实AI桥接：工具追问立即暂停，无模型收尾也能回答后同job续作',async t=>{
  const h=harness(t);await h.assistant.submit(h.session.id,{message:'写两句话介绍我们的业务'});await until(()=>h.turns.length===1);

@@ -5,7 +5,11 @@ import path from 'node:path';
 import {Decimal} from './assistant-decimal.mjs';
 import {parseMarkdown,nodeText} from '../shared/markdown.mjs';
 import {documentTitle} from './preview-document.mjs';
+import {parseDocumentMarkdown} from './assistant-document-markdown.mjs';
+import {readFormulaCaches} from './office-formula-cache.mjs';
 import {workbookSheets} from './preview-workbook.mjs';
+import {formulaProvesBlank} from './office-formula-blank.mjs';
+import {formulaProvesText} from './office-formula-text.mjs';
 const normalized=s=>String(s??'').replace(/\s+/gu,'');
 const fail=()=>{throw Object.assign(Error('文件内容核对未通过，暂未交付；正文或表格与已验收草稿不一致'),{code:'OFFICE_CONTENT_FAILED'});};
 function visible(n,title){
@@ -16,23 +20,39 @@ function visible(n,title){
  if(n.type==='footnoteDefinition')return '['+(n.label||n.identifier)+'] '+nodeText(n);
  return typeof n.value==='string'?n.value:(n.children||[]).map(c=>visible(c,title)).join('');
 }
-export async function verifyOfficeContent(file,{format,title,body='',columns=[],rows=[],extraSheets=[],workbook=null}={}){
+export async function verifyOfficeContent(file,{format,title,body='',columns=[],rows=[],extraSheets=[],workbook=null,omitTitle=false,preserveFillBlanks=false}={}){
  if(format==='docx'){
   const zip=await officePackage(file),$=await readPart(zip,'word/document.xml'),cleanTitle=documentTitle(title);
   const actual=tags($,'t').toArray().map(n=>$(n).text()).join('');
-  const blocks=parseMarkdown(body).children.filter(n=>!(n.type==='heading'&&n.depth===1&&nodeText(n).trim()===cleanTitle.trim()));
-  if(normalized(actual)!==normalized(cleanTitle+blocks.map(n=>visible(n,cleanTitle)).join('')))fail();
-  return {format,contentVerified:true,textCharacters:normalized(actual).length};
+  const blocks=(preserveFillBlanks?parseDocumentMarkdown(body):parseMarkdown(body)).children.filter(n=>!(!omitTitle&&n.type==='heading'&&n.depth===1&&nodeText(n).trim()===cleanTitle.trim()));
+  if(normalized(actual)!==normalized((omitTitle?'':cleanTitle)+blocks.map(n=>visible(n,omitTitle?null:cleanTitle)).join('')))fail();
+  // Text equality alone misses a flattened table or merged cells. New assistant
+  // documents must retain every planned row and cell boundary as real tables.
+  let checkedTables=0,checkedTableCells=0,checkedBlankRuns=0;
+  if(preserveFillBlanks){
+   const expected=[];const collect=nodes=>{for(const n of nodes){if(n.type==='table')expected.push(n.children.map(row=>row.children.map(cell=>normalized(visible(cell,null)))));else if(['blockquote','list','listItem'].includes(n.type))collect(n.children||[]);}};collect(blocks);
+   const actualTables=tags($,'tbl').toArray().map(table=>$(table).children().filter((_i,n)=>n.name?.split(':').at(-1)==='tr').toArray().map(row=>$(row).children().filter((_i,n)=>n.name?.split(':').at(-1)==='tc').toArray().map(cell=>normalized(tags($,'t',$(cell)).toArray().map(n=>$(n).text()).join('')))));
+   if(JSON.stringify(expected)!==JSON.stringify(actualTables))fail();
+   checkedTables=expected.length;checkedTableCells=expected.reduce((sum,table)=>sum+table.reduce((n,row)=>n+row.length,0),0);
+   const expectedBlanks=[...(!omitTitle?(cleanTitle.match(/_{4,}/g)||[]).map(run=>run.length):[]),...blocks.flatMap(n=>n.data?.expectedBlankRuns||[])].sort((a,b)=>a-b);
+   const actualBlanks=tags($,'p').toArray().flatMap(p=>(tags($,'t',$(p)).toArray().map(n=>$(n).text()).join('').match(/_{4,}/g)||[]).map(run=>run.length)).sort((a,b)=>a-b);
+   if(JSON.stringify(expectedBlanks)!==JSON.stringify(actualBlanks))fail();checkedBlankRuns=expectedBlanks.length;
+  }
+  return {format,contentVerified:true,textCharacters:normalized(actual).length,...(preserveFillBlanks?{checkedTables,checkedTableCells,checkedBlankRuns}:{})};
  }
  if(format==='xlsx'){
   const expected=workbookSheets(columns,rows,extraSheets,workbook),wb=new ExcelJS.Workbook();await wb.xlsx.readFile(file);
-  if(wb.worksheets.length!==expected.length)fail();let checkedCells=0,dataRows=0;
+  if(wb.worksheets.length!==expected.length)fail();let checkedCells=0,dataRows=0,guardedBlankFormulaCells=0;
+  const hasFormulas=expected.some(s=>s.rows.some(r=>r.some(v=>v?.formula))),caches=hasFormulas?await readFormulaCaches(await officePackage(file)):new Map();
   for(const [i,s] of expected.entries()){
-   const sheet=wb.worksheets[i];if(sheet.name!==s.name)fail();const cells=new Map(),noteCells=new Set(),put=(r,c,v)=>{if(v!==null&&v!==undefined&&v!=='')cells.set(sheet.getCell(r,c).address,v);};
+   const sheet=wb.worksheets[i];if(sheet.name!==s.name)fail();const cells=new Map(),noteCells=new Set(),planned=new Map(),put=(r,c,v)=>{planned.set(sheet.getCell(r,c).address,v);if(v!==null&&v!==undefined&&v!=='')cells.set(sheet.getCell(r,c).address,v);};
    const plain=v=>nodeText(parseMarkdown(String(v??''))).trim();
    put(2,1,i===0?documentTitle(title):s.name);s.columns.forEach((c,j)=>put(4,j+1,plain(c.label)));s.rows.forEach((r,k)=>r.forEach((v,j)=>put(5+k,j+1,v)));dataRows+=s.rows.length;
    if(i===0&&body.trim()){
-    const r=4+s.rows.length+3;put(r,1,'说明');parseMarkdown(body).children.map(nodeText).filter(Boolean).forEach((line,k)=>{put(r+k+1,1,line);noteCells.add(sheet.getCell(r+k+1,1).address);});
+    // Wide assistant sheets reserve A:B for repeated identifiers. Their notes
+    // occupy C onward; still require exact addresses and every original character.
+    const noteColumn=s.columns.length>2&&sheet.pageSetup.printTitlesColumn==='A:B'&&sheet.pageSetup.fitToPage===false&&sheet.pageSetup.scale===100?3:1;
+    const r=4+s.rows.length+3;put(r,noteColumn,'说明');parseMarkdown(body).children.map(nodeText).filter(Boolean).forEach((line,k)=>{put(r+k+1,noteColumn,line);noteCells.add(sheet.getCell(r+k+1,noteColumn).address);});
    }
    sheet.eachRow(row=>row.eachCell(cell=>{
     if(cell.isMerged&&cell.master.address!==cell.address)return;
@@ -40,7 +60,12 @@ export async function verifyOfficeContent(file,{format,title,body='',columns=[],
     const value=cells.get(cell.address),actual=cell.value;
     if(value===undefined)fail();
     if(value&&typeof value==='object'&&typeof value.formula==='string'){
-     if(!actual||actual.formula!==value.formula||typeof actual.result!=='number'||!Number.isFinite(actual.result))fail();
+     const cache=caches.get(sheet.name)?.get(cell.address);if(!actual||actual.formula!==value.formula||cache?.formula!==value.formula)fail();
+     const expectedBlank=formulaProvesBlank(value.formula,planned),blank=expectedBlank&&(actual.result===undefined||actual.result==='')&&cache.emptyString;
+     const expectedText=formulaProvesText(value.formula,planned);
+     if(expectedText!==undefined){if(!cache.text||cache.value!==expectedText||actual.result!==expectedText)fail();}
+     else if(expectedBlank){if(!blank)fail();guardedBlankFormulaCells++;}
+     else if(!cache.numeric||!(typeof actual.result==='number'&&actual.result===cache.value||actual.result===undefined&&cache.value===0))fail();
     }else if(noteCells.has(cell.address)&&typeof value==='string'){
      // Notes may receive line breaks for layout; every other character is exact.
      if(typeof actual!=='string'||actual.replace(/\n/g,'')!==value.replace(/\n/g,''))fail();
@@ -48,7 +73,7 @@ export async function verifyOfficeContent(file,{format,title,body='',columns=[],
     cells.delete(cell.address);checkedCells++;
    }));if(cells.size)fail();
   }
-  return {format,contentVerified:true,sheets:expected.length,dataRows,checkedCells};
+  return {format,contentVerified:true,sheets:expected.length,dataRows,checkedCells,guardedBlankFormulaCells};
  }
  throw Error('该格式暂不支持此内容核对');
 }

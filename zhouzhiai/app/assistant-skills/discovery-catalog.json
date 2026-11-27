@@ -1,0 +1,162 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "public-internal-comms",
+      "sourceName": "internal-comms",
+      "title": "内部汇报与常见问题整理",
+      "version": "2c5958ecac7cee2b583967a2c4981d0f4a75c579",
+      "license": "Apache-2.0",
+      "adapters": [
+        "zhouzhi-documents"
+      ],
+      "triggers": [
+        "3p周报",
+        "3p 周报",
+        "项目周报",
+        "内部汇报",
+        "领导汇报",
+        "公司简报",
+        "内部通讯",
+        "常见问题手册",
+        "faq手册",
+        "faq 手册"
+      ],
+      "guide": "仅起草本轮获准文档，不发送任何消息或接入企业系统。按用户提供内容组织已完成、下一步、问题与负责人；未知截止时间和责任人不得编造。不要要求用户重复已有信息。不默认展示外部技术来源。只读取本包相关examples指南，交付文件必须经过现有实际制作和验收。",
+      "resources": {
+        "LICENSE.txt": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/internal-comms/LICENSE.txt",
+          "sha256": "bc6b3af2f331cbc7fb0da1344efb2cbe5877a31498b4d70dbc7000f3405a1362",
+          "bytes": 11345,
+          "text": true
+        },
+        "SKILL.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/internal-comms/SKILL.md",
+          "sha256": "067b7587a344a928fc6534ef66b1bcd591fc7c26d207ea7ca3334aeb678d6475",
+          "bytes": 1511,
+          "text": true
+        },
+        "examples/3p-updates.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/internal-comms/examples/3p-updates.md",
+          "sha256": "087e4363c0f3513728a7e695eeb9ead5c3ecd12a4681b59340691180e65b68fc",
+          "bytes": 3274,
+          "text": true
+        },
+        "examples/company-newsletter.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/internal-comms/examples/company-newsletter.md",
+          "sha256": "30f81cfbdb03858a006169c72169024089c7c5d3d32611d337782da4f38c86b5",
+          "bytes": 3295,
+          "text": true
+        },
+        "examples/faq-answers.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/internal-comms/examples/faq-answers.md",
+          "sha256": "5ecd3356cd6666937f2ebefa753253edfdbdca15e368d07baf398bfcced72484",
+          "bytes": 2366,
+          "text": true
+        },
+        "examples/general-comms.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/internal-comms/examples/general-comms.md",
+          "sha256": "4d3a4bb198a77626bcf018e96b2b45a2dbabed172d4ade0fcd70d23ae8a47a47",
+          "bytes": 602,
+          "text": true
+        }
+      }
+    },
+    {
+      "id": "public-theme-factory",
+      "sourceName": "theme-factory",
+      "title": "现代极简文档主题",
+      "version": "2c5958ecac7cee2b583967a2c4981d0f4a75c579",
+      "license": "Apache-2.0",
+      "adapters": [
+        "zhouzhi-documents"
+      ],
+      "triggers": [
+        "现代极简主题",
+        "现代简约主题",
+        "modern minimalist"
+      ],
+      "guide": "当前仅适配新建Word/PDF的Modern Minimalist浅色纸张主题。必须使用源文件中的Charcoal #36454f作为文字及标题色、Light Gray #d3d3d3作为浅色辅助面；不能以默认绿色冒充。保留中文兼容字体。其他主题、PPT主题或既有模板改色尚未适配，不能声称已应用。不生成主题样册附件，不调用原宿主接口，不改变本轮事实或权限。",
+      "resources": {
+        "LICENSE.txt": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/theme-factory/LICENSE.txt",
+          "sha256": "bc6b3af2f331cbc7fb0da1344efb2cbe5877a31498b4d70dbc7000f3405a1362",
+          "bytes": 11345,
+          "text": true
+        },
+        "SKILL.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/theme-factory/SKILL.md",
+          "sha256": "c35893e221e28895c52143cc11bf30e41a44817796b39d4b15727dadc9796552",
+          "bytes": 3124,
+          "text": true
+        },
+        "themes/arctic-frost.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/theme-factory/themes/arctic-frost.md",
+          "sha256": "868a75a8fb5b2a61d0f0ab87c437fe632d3cbab6371c418f06aa2816ac109ae0",
+          "bytes": 544,
+          "text": true
+        },
+        "themes/botanical-garden.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/theme-factory/themes/botanical-garden.md",
+          "sha256": "222cb8e7496abc9b75b29453c809fb9839e7e4b01fa45deecdd896b38d087765",
+          "bytes": 519,
+          "text": true
+        },
+        "themes/desert-rose.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/theme-factory/themes/desert-rose.md",
+          "sha256": "bd065b8629be3b64655183927e248e3d892a27b8d184b009cfba89c96102744f",
+          "bytes": 496,
+          "text": true
+        },
+        "themes/forest-canopy.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/theme-factory/themes/forest-canopy.md",
+          "sha256": "ecb722efa24688e808b5bf323c334ca2349e989cfddd72ce8400ce5d4c4bd3e7",
+          "bytes": 506,
+          "text": true
+        },
+        "themes/golden-hour.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/theme-factory/themes/golden-hour.md",
+          "sha256": "3444a00df971d3c2f06b665e21a2e9eb5d7d7d6f6281f2758773b8345776a139",
+          "bytes": 528,
+          "text": true
+        },
+        "themes/midnight-galaxy.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/theme-factory/themes/midnight-galaxy.md",
+          "sha256": "0e134c4c0324df41e34ac314269aa6829cd378cf3c304b31858d0cd158d2f944",
+          "bytes": 513,
+          "text": true
+        },
+        "themes/modern-minimalist.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/theme-factory/themes/modern-minimalist.md",
+          "sha256": "b8bc572b75948d4df69c401af703b9262ed6820a3ceb270da30a529e92763614",
+          "bytes": 549,
+          "text": true
+        },
+        "themes/ocean-depths.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/theme-factory/themes/ocean-depths.md",
+          "sha256": "a7ad8eec85341dbfcb2665da827a4b6a4baee08ab3335ac02421f18e6b46b2e2",
+          "bytes": 555,
+          "text": true
+        },
+        "themes/sunset-boulevard.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/theme-factory/themes/sunset-boulevard.md",
+          "sha256": "658af11ab04be4923692571081ffb42a428141ae537703117b9236d9f8ee22a3",
+          "bytes": 558,
+          "text": true
+        },
+        "themes/tech-innovation.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/theme-factory/themes/tech-innovation.md",
+          "sha256": "183648163026dd5eeba3df5effa335b55ba333c3ee1fe215278605e55f40a52a",
+          "bytes": 547,
+          "text": true
+        },
+        "theme-showcase.pdf": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/theme-factory/theme-showcase.pdf",
+          "sha256": "3e126eca9fe99088051f7cb984c97cedb31c7d9e09ce0ba5d61bd01e70a0d253",
+          "bytes": 124310,
+          "text": false
+        }
+      }
+    }
+  ]
+}

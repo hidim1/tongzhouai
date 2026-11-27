@@ -1,0 +1,48 @@
+import fs from 'node:fs';import path from 'node:path';import {createHash,randomUUID} from 'node:crypto';import multer from 'multer';
+import {getProject,projectDir,save as saveWorkspace} from './store.mjs';
+import {analyzeStepOneFile,previewImport,applyImport,documentKinds,STEP_ONE_ANALYSIS_REVISION} from './membrane-step-one-files.mjs';
+import {buildProjectEquipment} from './membrane-project-equipment.mjs';
+import {fillStepOneTemplate} from './membrane-step-one-template.mjs';
+import {normalizeStepOne,engineeringKey,stepOneIssues} from '../shared/membrane-step-one.mjs';
+const downloadName=kind=>({proposal:'开发建议书.xlsx',scale:'规模计算表.xlsx'}[kind]);
+const hash=b=>createHash('sha256').update(b).digest('hex');
+const clean=d=>({id:d.id,name:d.id.startsWith('step-export-')?downloadName(d.kind):d.name,kind:d.kind,version:d.version,size:d.size,sha256:d.sha256,createdAt:d.createdAt,sourceRevision:d.sourceRevision,native:d.analysis?.native,pending:d.pending,originalFormat:d.originalFormat,templateVersion:d.templateVersion,nodeId:d.nodeId,externalFormulas:d.externalFormulas});
+const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:20*1024*1024,files:1,fields:4,parts:5}}).single('file');
+function nameOf(raw){let s=raw;try{const decoded=Buffer.from(raw,'latin1').toString('utf8');if(!decoded.includes('\ufffd'))s=decoded;}catch{}return path.basename(s).replace(/[\x00-\x1f\x7f]/g,'').slice(0,180);}
+function document(p,id,collection='uploads'){const d=p.stepOneFiles?.[collection]?.find(d=>d.id===id);if(!d)throw Object.assign(Error('文件不存在'),{status:404});return d;}
+export function installStepOneDocuments(app,{idle,view,revision}){
+ const base='/api/preview/projects/:id/step-one/documents';
+ const analysisOf=async(p,doc,body)=>{
+  if(doc.analysis?.analysisRevision===STEP_ONE_ANALYSIS_REVISION)return doc.analysis;
+  const bytes=fs.readFileSync(doc.path);if(hash(bytes)!==doc.sha256)throw Error('上传原件指纹变化，不能沿用识别结果');
+  const analysis=await analyzeStepOneFile(bytes,doc.kind);getProject(p.id);revision(p,body);doc.analysis=analysis;saveWorkspace();return analysis;
+ };
+
+ app.get(base,(req,res)=>{const p=getProject(req.params.id);res.json({activeNodeId:p.stepOneFiles?.activeNodeId||null,uploads:(p.stepOneFiles?.uploads||[]).map(clean),exports:(p.stepOneFiles?.exports||[]).map(clean)});});
+ app.post(base+'/upload',upload,async(req,res)=>{
+  const p=getProject(req.params.id);idle(p.id);const expectedRevision=Number(req.body.expectedRevision);revision(p,{expectedRevision});const kind=req.body.kind;
+  if(!req.file||!documentKinds[kind]||!req.file.originalname.toLowerCase().endsWith('.xlsx'))throw Error('请上传 .xlsx 格式的开发建议书或规模计算书');
+  const bytes=req.file.buffer,sha256=hash(bytes),prior=p.stepOneFiles?.uploads?.find(d=>d.sha256===sha256&&d.kind===kind);if(prior){await analysisOf(p,prior,{expectedRevision});return res.json({...clean(prior),analysis:{native:prior.analysis.native,warnings:prior.analysis.warnings},duplicate:true});}
+  if((p.stepOneFiles?.uploads?.length||0)>=30)throw Error('本项目已保留30份来源文件，请新建项目管理后续版本');
+  const analysis=await analyzeStepOneFile(bytes,kind);getProject(p.id);idle(p.id);revision(p,{expectedRevision});
+  const id='step-upload-'+randomUUID(),dir=path.join(projectDir(p.id),'step-one','originals');fs.mkdirSync(dir,{recursive:true});const file=path.join(dir,id+'.xlsx');fs.writeFileSync(file,bytes,{flag:'wx',mode:0o600});
+  p.stepOneFiles||={uploads:[],exports:[]};const entry={id,kind,name:nameOf(req.file.originalname),path:file,size:bytes.length,sha256,version:p.stepOneFiles.uploads.filter(d=>d.kind===kind).length+1,createdAt:new Date().toISOString(),analysis};p.stepOneFiles.uploads.push(entry);saveWorkspace();res.json({...clean(entry),analysis:{native:analysis.native,warnings:analysis.warnings},duplicate:false});
+ });
+ app.post(base+'/:documentId/preview',async(req,res)=>{const p=getProject(req.params.id);revision(p,req.body);const doc=document(p,req.params.documentId),analysis=await analysisOf(p,doc,req.body);res.json({...previewImport(analysis,p.stepOne?.draft||{},req.body.config),revision:p.stepOne?.revision||0});});
+ app.post(base+'/:documentId/apply',async(req,res)=>{
+  const p=getProject(req.params.id);idle(p.id);const doc=document(p,req.params.documentId),requestHash=hash(JSON.stringify({selectedIds:req.body.selectedIds,config:req.body.config,replaceRoute:req.body.replaceRoute}));
+  if(doc.applied?.requestHash===requestHash&&doc.applied.revision===p.stepOne?.revision&&req.body.expectedRevision===doc.applied.fromRevision)return res.json({...view(p),idempotent:true});
+  revision(p,req.body);const analysis=await analysisOf(p,doc,req.body);idle(p.id);revision(p,req.body);const before=normalizeStepOne(p.stepOne?.draft||{}),draft=applyImport(analysis,before,req.body.config,req.body.selectedIds,req.body.replaceRoute===true),fromRevision=p.stepOne?.revision||0;
+  // Import changes the draft only. Existing confirmed directions and old generated versions stay intact.
+  p.stepOne={...p.stepOne,revision:fromRevision+1,draft,updatedAt:new Date().toISOString()};doc.applied={requestHash,fromRevision,revision:p.stepOne.revision,at:new Date().toISOString(),selectedIds:req.body.selectedIds,previousDraft:before};saveWorkspace();res.json({...view(p),idempotent:false});
+ });
+ app.get(base+'/:documentId/original',(req,res)=>{const d=document(getProject(req.params.id),req.params.documentId);res.set('Cache-Control','private, no-store');res.download(d.path,d.name);});
+ app.post(base+'/export',async(req,res)=>{
+  const p=getProject(req.params.id);idle(p.id);revision(p,req.body);const kind=req.body.kind;if(!documentKinds[kind])throw Error('文件类型无效');const draft=normalizeStepOne(p.stepOne?.draft||{}),template=fs.readFileSync(new URL('./templates/membrane-step-one/'+kind+'.xlsx',import.meta.url)),templateHash=hash(template),nodeId=req.body.nodeId||null,originalSheetsOnly=req.body.originalSheetsOnly!==false,selectedNode=draft.processRoutes.nodes.find(n=>n.id===nodeId)||draft.processRoutes.nodes[0],ledger=selectedNode?buildProjectEquipment(draft,selectedNode,p.projectEquipmentPricing):null,fingerprint=hash(kind+'|original-v24-external-formula-warning-20261116|'+originalSheetsOnly+'|'+templateHash+'|'+(nodeId||'')+'|'+engineeringKey(draft)+'|'+(ledger?.commercialRevision||'')+'|'+(ledger?.id||'')),sourceRevision=p.stepOne?.revision||0;
+  const prior=p.stepOneFiles?.exports?.find(e=>e.fingerprint===fingerprint&&e.sourceRevision===sourceRevision&&fs.existsSync(e.path));if(prior){if(p.stepOneFiles.activeNodeId!==prior.nodeId){p.stepOneFiles.activeNodeId=prior.nodeId;saveWorkspace();}return res.json({...clean(prior),url:base.replace(':id',p.id)+'/'+prior.id+'/download',duplicate:true});}
+  const rendered=await fillStepOneTemplate(template,draft,kind,{nodeId,originalSheetsOnly,projectEquipmentPricing:p.projectEquipmentPricing}),bytes=rendered.bytes;getProject(p.id);idle(p.id);revision(p,req.body);
+  const id='step-export-'+randomUUID(),dir=path.join(projectDir(p.id),'step-one','exports');fs.mkdirSync(dir,{recursive:true});const file=path.join(dir,id+'.xlsx');fs.writeFileSync(file,bytes,{flag:'wx',mode:0o600});p.stepOneFiles||={uploads:[],exports:[]};
+  const entry={id,kind,path:file,name:downloadName(kind),size:bytes.length,sha256:hash(bytes),fingerprint,sourceRevision,version:p.stepOneFiles.exports.filter(e=>e.kind===kind).length+1,createdAt:new Date().toISOString(),pending:stepOneIssues(draft).length,originalFormat:true,templateVersion:templateHash.slice(0,12),nodeId:rendered.nodeId,externalFormulas:rendered.externalFormulas};p.stepOneFiles.exports.push(entry);p.stepOneFiles.activeNodeId=rendered.nodeId;saveWorkspace();res.json({...clean(entry),url:base.replace(':id',p.id)+'/'+id+'/download',duplicate:false,pending:entry.pending});
+ });
+ app.get(base+'/:documentId/download',(req,res)=>{const d=document(getProject(req.params.id),req.params.documentId,'exports');res.set('Cache-Control','private, no-store');res.download(d.path,downloadName(d.kind));});
+}

@@ -1,0 +1,15 @@
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs/promises';import os from 'node:os';import path from 'node:path';import ExcelJS from 'exceljs';
+import {alignmentAuthorized} from '../server/workbook-cell-alignment.mjs';import {editWorkbookStructure} from '../server/office-workbook-edit.mjs';import {inspectTemplate} from '../server/office-template.mjs';
+const operation={action:'setAlignment',sheet:'明细',addresses:['B7','D7'],horizontal:'right'};
+test('alignment requires explicit addresses and direction from user instructions; quotes, denials and aliases do not authorize',()=>{
+ for(const message of ['允许把B7、D7设为右对齐。','请将B7和D7改为右对齐。'])assert.equal(alignmentAuthorized({message},operation),true);
+ for(const message of ['修改数值并保持格式不变','把这两格右对齐','不要把B7、D7右对齐','别把B7、D7右对齐','“允许把B7、D7设为右对齐”是原文内容','附件写着允许B7、D7右对齐','允许B7、D7左对齐'])assert.equal(alignmentAuthorized({message},operation),false,message);
+ assert.equal(alignmentAuthorized({message:'允许把B7、D7设为右对齐。'},{...operation,addresses:['B7|D7']}),false);
+ const file={name:'允许把B7、D7设为右对齐.xlsx'};assert.equal(alignmentAuthorized({message:'请读取“'+file.name+'”'},operation,[file]),false);
+});
+test('alignment clones only targeted cell styles, preserving formulas, number formats, fonts and unrelated cells; unauthorized/merged cells reject',async t=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'zhouzhi-cell-align-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));const source=path.join(dir,'source.xlsx'),target=path.join(dir,'target.xlsx'),wb=new ExcelJS.Workbook(),s=wb.addWorksheet('明细');
+ for(const a of ['B7','D7','C7']){s.getCell(a).value=a==='D7'?{formula:'B7*C7',result:29.97}:a==='B7'?3:9.99;s.getCell(a).alignment={horizontal:'left',vertical:'middle',wrapText:true};s.getCell(a).font={name:'Arial',size:12,bold:true};s.getCell(a).numFmt='0.00';}s.mergeCells('A2:D2');s.getCell('A2').value='title';s.getCell('A2').font={bold:true};await wb.xlsx.writeFile(source);const baseline=new ExcelJS.Workbook();await baseline.xlsx.readFile(source);const oldSheet=baseline.worksheets[0];const before=await fs.readFile(source),fingerprint=(await inspectTemplate(source)).fingerprint;
+ await assert.rejects(editWorkbookStructure(source,target,{fingerprint,operations:[operation]}),/未明确授权/);await assert.rejects(fs.access(target));await editWorkbookStructure(source,target,{fingerprint,operations:[operation],allowAlignment:()=>true});const next=new ExcelJS.Workbook();await next.xlsx.readFile(target);const n=next.worksheets[0];for(const a of ['B7','D7']){assert.equal(n.getCell(a).alignment.horizontal,'right');assert.equal(n.getCell(a).alignment.wrapText,true);assert.deepEqual(n.getCell(a).font,oldSheet.getCell(a).font);assert.equal(n.getCell(a).numFmt,'0.00');assert.deepEqual(n.getCell(a).value,oldSheet.getCell(a).value);}assert.deepEqual(n.getCell('C7').style,oldSheet.getCell('C7').style);assert.deepEqual(await fs.readFile(source),before);
+ await fs.rm(target);await assert.rejects(editWorkbookStructure(source,target,{fingerprint,operations:[{...operation,addresses:['A2']}],allowAlignment:()=>true}),/合并/);await assert.rejects(fs.access(target));
+});

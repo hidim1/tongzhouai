@@ -15,7 +15,7 @@ import {officePackage,readPart,tags} from '../server/office-package.mjs';
 import {measureStage} from '../server/assistant-timing.mjs';
 import {publicAssistantJob} from '../server/preview-search.mjs';
 import {createAssistantTools} from '../server/assistant-tools.mjs';
-import {createAssistant} from '../server/preview-assistant.mjs';
+import {createAssistant} from './helpers/assistant-artifact-storage.mjs';
 const temp=async t=>{const dir=await fs.mkdtemp(path.join(os.tmpdir(),'zhouzhi-reliability-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));return dir;};
 test('十进制求值、负数对称舍入和循环小数标识',()=>{
  for(const [expr,value] of [['0.1+0.2',0.3],['0.3-0.1',0.2],['ROUND(1.005,2)',1.01],['ROUND(-1.005,2)',-1.01],['ROUND(-1.5,0)',-2],['ROUND(-150,-2)',-200],['SUM(0.1,0.2,0.3)',0.6],['(1/3)*3',1],['2^-2',0.25],['-2^2',-4],['MIN(-0.1,-0.2)',-0.2]])assert.equal(calculate(expr).value,value,expr);

@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {BookOpen,CheckCircle2,FileText,ScanText,Clock3,RefreshCw,Sparkles} from 'lucide-react';
 import './knowledge-library.css';
+import {KnowledgeDiagnosis} from './KnowledgeDiagnosis';
 type Summary={available:boolean;documents:number;ocr:{total:number;completed:number;pending:number;running:number;failed:number;reviewRequired:number}};
 type Source={sourceId:string;title:string;revision:number;label:string;ordinal:number;ocrNeedsReview:boolean};
 type Review={id:string;status:string;startedAt:string;totalDocuments:number;sampledDocuments:{id:string;title:string;revision:number}[];evidence:Source[];error?:string;result:null|{tips?:{sourceId:string;quote:string}[];summary:string;findings:{sourceId:string;observation:string;suggestion:string}[];missingKnowledge:string[]}};
@@ -14,10 +15,10 @@ function KnowledgeAI({available,connected}:{available:boolean;connected:boolean}
  return <div className="kl-preparation kl-ai"><div className="kl-preparation-heading"><Sparkles size={20}/><h2>AI 资料分析</h2>{connected&&<span className="kl-connected">AI 已连接</span>}</div><p>选择一份资料，或轮换抽检入库资料。分析保留来源与页码，原文和识别结果不变。</p><div className="kl-ai-actions"><label htmlFor="kl-document">抽检范围</label><select id="kl-document" value={documentId} onChange={e=>setDocumentId(e.target.value)} disabled={busy||running}><option value="">入库资料抽样（每次最多 8 份）</option>{data?.documents.map(d=><option key={d.id} value={d.id}>{d.category} · {d.title}</option>)}</select><button type="button" onClick={()=>void run()} disabled={!available||!data||busy||running}>{busy||running?<RefreshCw size={16} className="zh-spin"/>:<Sparkles size={16}/>} {running?'思考中…':'AI 分析资料'}</button></div><p className="kl-note">单份资料最多抽取 8 个片段；资料抽样每份最多 2 个片段。结果是抽检建议，不代表全库已核实，也不会自动消除待复核项。</p>
  {running&&<button className="kl-stop" onClick={()=>void stop()}>停止分析</button>}
  {error&&<p className="kl-error" role="alert">{error}</p>}{current&&<div className="kl-review" role="status"><h3>{running?'思考中…':current.status==='completed'?'最近一次分析':current.status==='cancelled'?'已停止分析':'分析未完成'}</h3><p className="kl-note">{new Date(current.startedAt).toLocaleString('zh-CN')} · 本次选取 {current.sampledDocuments.length} 份资料、{current.evidence.length} 个片段</p>{current.error&&<p>{current.error}</p>}{current.result&&<><p className="kl-result">{current.result.summary}</p>{!!current.result.tips?.length&&<><h4>桌面待机小知识</h4><p className="kl-note">核对适用范围后再发布；只展示原文摘句，可随时停用。</p>{current.result.tips.map((tip,index)=>{const enabled=!!data?.publishedTips?.some(t=>t.text===tip.quote);return <article className="kl-finding" key={index}><p>{tip.quote}</p><small>来源：{current.evidence.find(e=>e.sourceId===tip.sourceId)?.title}</small><div><button className="kl-stop" onClick={()=>void publishTip(index,!enabled)}>{enabled?'停用这条':'发布到待机气泡'}</button></div></article>;})}</>}{current.result.findings.map((f,i)=>{const source=current.evidence.find(e=>e.sourceId===f.sourceId);return <article className="kl-finding" key={i}><p>{f.observation}</p><p className="kl-note">建议：{f.suggestion}</p>{source&&<small>依据：{source.title} · 版本 {source.revision} · {source.label}{source.ocrNeedsReview?' · 识别文字待复核':''}</small>}</article>;})}{current.result.missingKnowledge.length>0&&<><h4>建议补充的知识</h4><ul>{current.result.missingKnowledge.map((s,i)=><li key={i}>{s}</li>)}</ul></>}</>}</div>}
- <div className="kl-future"><BookOpen size={20}/><div><h3>问答与智能体共用知识</h3><p>后续知识库问答将优先使用入库资料；未覆盖的知识由 AI 补充说明，注明待确认项。桌面智能体通过同一助理读取资料，来源和识别疑点保持一致。</p></div></div></div>;
+ <div className="kl-future"><BookOpen size={20}/><div><h3>问答与智能体共用知识</h3><p>部件故障诊断结合入库资料与公开技术原文，区分手册依据和 AI 推测；资料抽检继续保留原文和识别疑点。</p></div></div></div>;
 }
 export function KnowledgeLibrary({admin=false,aiConnected=false}:{admin?:boolean;aiConnected?:boolean}){
- if(!admin)return <section className="kl-page" aria-labelledby="kl-title"><div className="kl-heading"><div className="kl-heading-icon"><BookOpen size={25}/></div><div><h1 id="kl-title">膜设备知识库</h1><p>设备资料索引与 AI 问答，后续开放。</p></div></div><div className="kl-preparation"><h2>即将开放</h2><p>后续可在这里查找设备说明与使用知识。</p></div></section>;
+ if(!admin)return <section className="kl-page" aria-labelledby="kl-title"><div className="kl-heading"><div className="kl-heading-icon"><BookOpen size={25}/></div><div><h1 id="kl-title">膜设备知识库</h1><p>设备资料索引与 AI 问答，后续开放。</p></div></div><div className="kl-preparation"><h2>尚未开放</h2><p>膜设备知识库正在建设中，后续可在这里查询设备说明与使用知识。</p></div></section>;
  return <KnowledgeAdmin aiConnected={aiConnected}/>;
 }
 function KnowledgeAdmin({aiConnected}:{aiConnected:boolean}){
@@ -28,13 +29,14 @@ function KnowledgeAdmin({aiConnected}:{aiConnected:boolean}){
   void refresh();const timer=setInterval(()=>void refresh(),10000);return()=>{active=false;controller.abort();clearInterval(timer);};
  },[]);
  const processing=!!state&&(state.ocr.pending+state.ocr.running)>0;
- return <section className="kl-page" aria-labelledby="kl-title"><div className="kl-heading"><div className="kl-heading-icon"><BookOpen size={25}/></div><div><h1 id="kl-title">膜设备知识库</h1><p>集中整理设备说明书、安装注意事项与维护资料。</p></div><span className="kl-stage">资料准备</span></div>
+ return <section className="kl-page" aria-labelledby="kl-title"><div className="kl-heading"><div className="kl-heading-icon"><BookOpen size={25}/></div><div><h1 id="kl-title">膜设备知识库</h1><p>集中整理设备说明书、安装注意事项与维护资料。</p></div><span className="kl-stage">设备知识与故障诊断</span></div>
   {error&&<p className="kl-error" role="alert">暂时无法读取资料准备状态，请稍后重试。</p>}
   {!state&&!error?<p className="zh-muted" role="status">正在读取资料状态…</p>:<>
    <div className="kl-metrics"><article><FileText size={21}/><strong>{state?state.documents.toLocaleString():'—'}</strong><span>已收录资料</span></article><article><ScanText size={21}/><strong>{state?state.ocr.completed.toLocaleString():'—'}{state&&state.ocr.total>0&&<small> / {state.ocr.total.toLocaleString()}</small>}</strong><span>已处理识别任务</span></article><article><Clock3 size={21}/><strong>{state?state.ocr.reviewRequired.toLocaleString():'—'}</strong><span>识别疑点待复核</span></article></div>
    <div className="kl-preparation"><div className="kl-preparation-heading">{processing?<RefreshCw size={20} className="zh-spin"/>:<CheckCircle2 size={20}/>}<h2>{processing?'资料文字识别中':state?.available?'资料已入库':'资料正在准备'}</h2></div><p>保留原始资料、来源与版本，识别文字与原页对应保存。</p>{state?.ocr.total? <p className="kl-progress" role="status">{processing?'正在处理扫描页和图片，可稍后回来查看。':'本轮文字识别已处理完成，疑点保留供人工复核。'}{state.ocr.failed>0?' 部分识别任务需要重试。':''}</p>:null}
-    <div className="kl-future"><BookOpen size={20}/><div><h3>检索与问答，后续开放</h3><p>这里将用于查找设备资料与使用说明，目前先完成资料整理与识别。</p></div></div>
+    <p className="kl-note">故障诊断会读取相关片段；手册、来源和识别结果保持原样。</p>
    </div>
+   <KnowledgeDiagnosis connected={aiConnected}/>
    <KnowledgeAI available={!!state?.available} connected={aiConnected}/>
   </>}
  </section>;

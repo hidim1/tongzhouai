@@ -27,8 +27,14 @@ UninstallIcon "icon.ico"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "SimpChinese"
+!ifdef ZHOUZHI_REMOVE_CLOUD_CLIENT
+!include "legacy-cloud-uninstall.nsh"
+!endif
 Section "舟知"
   SetShellVarContext current
+!ifdef ZHOUZHI_REMOVE_CLOUD_CLIENT
+  Call RemoveLegacyCloudClient
+!endif
   SetOutPath "$INSTDIR"
   File /r "win-unpacked/*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"

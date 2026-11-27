@@ -1,0 +1,584 @@
+{
+  "file": "5.规模计算书.xlsx",
+  "sha256": "46b82a77928554edaabb7fb8365f77f26d8cadd8cbd7792133f3f65526ae4944",
+  "rows": [
+    {
+      "size": "0.75\"",
+      "pressure": "PN16",
+      "thickness": 1.5,
+      "outerDiameter": 19,
+      "source": "规模计算表!W97:Y97",
+      "wallSource": "标准壁厚表（0.75\" / PN16）"
+    },
+    {
+      "size": "1\"",
+      "pressure": "PN16",
+      "thickness": 1.5,
+      "outerDiameter": 25.4,
+      "source": "规模计算表!W98:Y98",
+      "wallSource": "标准壁厚表（1\" / PN16）"
+    },
+    {
+      "size": "1.25\"",
+      "pressure": "PN16",
+      "thickness": 1.5,
+      "outerDiameter": 31.5,
+      "source": "规模计算表!W99:Y99",
+      "wallSource": "标准壁厚表（1.25\" / PN16）"
+    },
+    {
+      "size": "1.5\"",
+      "pressure": "PN16",
+      "thickness": 1.5,
+      "outerDiameter": 38.1,
+      "source": "规模计算表!W100:Y100",
+      "wallSource": "标准壁厚表（1.5\" / PN16）"
+    },
+    {
+      "size": "2\"",
+      "pressure": "PN16",
+      "thickness": 1.5,
+      "outerDiameter": 50.8,
+      "source": "规模计算表!W101:Y101",
+      "wallSource": "标准壁厚表（2\" / PN16）"
+    },
+    {
+      "size": "2.5\"",
+      "pressure": "PN16",
+      "thickness": 2,
+      "outerDiameter": 63.5,
+      "source": "规模计算表!W102:Y102",
+      "wallSource": "标准壁厚表（2.5\" / PN16）"
+    },
+    {
+      "size": "3\"",
+      "pressure": "PN16",
+      "thickness": 2,
+      "outerDiameter": 76.2,
+      "source": "规模计算表!W103:Y103",
+      "wallSource": "标准壁厚表（3\" / PN16）"
+    },
+    {
+      "size": "3.5\"",
+      "pressure": "PN16",
+      "thickness": 2,
+      "outerDiameter": 89,
+      "source": "规模计算表!W104:Y104",
+      "wallSource": "标准壁厚表（3.5\" / PN16）"
+    },
+    {
+      "size": "4\"",
+      "pressure": "PN16",
+      "thickness": 2,
+      "outerDiameter": 101.6,
+      "source": "规模计算表!W105:Y105",
+      "wallSource": "标准壁厚表（4\" / PN16）"
+    },
+    {
+      "size": "0.75\"",
+      "pressure": "PN25",
+      "thickness": 1.5,
+      "outerDiameter": 19,
+      "source": "规模计算表!W106:Y106",
+      "wallSource": "标准壁厚表（0.75\" / PN25）"
+    },
+    {
+      "size": "1\"",
+      "pressure": "PN25",
+      "thickness": 1.5,
+      "outerDiameter": 25.4,
+      "source": "规模计算表!W107:Y107",
+      "wallSource": "标准壁厚表（1\" / PN25）"
+    },
+    {
+      "size": "1.25\"",
+      "pressure": "PN25",
+      "thickness": 1.5,
+      "outerDiameter": 31.5,
+      "source": "规模计算表!W108:Y108",
+      "wallSource": "标准壁厚表（1.25\" / PN25）"
+    },
+    {
+      "size": "1.5\"",
+      "pressure": "PN25",
+      "thickness": 1.5,
+      "outerDiameter": 38.1,
+      "source": "规模计算表!W109:Y109",
+      "wallSource": "标准壁厚表（1.5\" / PN25）"
+    },
+    {
+      "size": "2\"",
+      "pressure": "PN25",
+      "thickness": 1.5,
+      "outerDiameter": 50.8,
+      "source": "规模计算表!W110:Y110",
+      "wallSource": "标准壁厚表（2\" / PN25）"
+    },
+    {
+      "size": "DN100",
+      "pressure": "PN16",
+      "thickness": 3,
+      "outerDiameter": 114.3,
+      "source": "规模计算表!W111:Y111",
+      "wallSource": "标准壁厚表（DN100 / PN16）"
+    },
+    {
+      "size": "DN125",
+      "pressure": "PN16",
+      "thickness": 3,
+      "outerDiameter": 139.7,
+      "source": "规模计算表!W112:Y112",
+      "wallSource": "标准壁厚表（DN125 / PN16）"
+    },
+    {
+      "size": "DN150",
+      "pressure": "PN16",
+      "thickness": 3,
+      "outerDiameter": 168.3,
+      "source": "规模计算表!W113:Y113",
+      "wallSource": "标准壁厚表（DN150 / PN16）"
+    },
+    {
+      "size": "DN200",
+      "pressure": "PN16",
+      "thickness": 3,
+      "outerDiameter": 219.1,
+      "source": "规模计算表!W114:Y114",
+      "wallSource": "标准壁厚表（DN200 / PN16）"
+    },
+    {
+      "size": "DN250",
+      "pressure": "PN16",
+      "thickness": 4,
+      "outerDiameter": 273,
+      "source": "规模计算表!W115:Y115",
+      "wallSource": "标准壁厚表（DN250 / PN16）"
+    },
+    {
+      "size": "DN50",
+      "pressure": "PN25",
+      "thickness": 3,
+      "outerDiameter": 60.3,
+      "source": "规模计算表!W116:Y116",
+      "wallSource": "标准壁厚表（DN50 / PN25）"
+    },
+    {
+      "size": "DN65",
+      "pressure": "PN25",
+      "thickness": 3,
+      "outerDiameter": 76.1,
+      "source": "规模计算表!W117:Y117",
+      "wallSource": "标准壁厚表（DN65 / PN25）"
+    },
+    {
+      "size": "DN80",
+      "pressure": "PN25",
+      "thickness": 3,
+      "outerDiameter": 88.9,
+      "source": "规模计算表!W118:Y118",
+      "wallSource": "标准壁厚表（DN80 / PN25）"
+    },
+    {
+      "size": "DN100",
+      "pressure": "PN25",
+      "thickness": 3,
+      "outerDiameter": 114.3,
+      "source": "规模计算表!W119:Y119",
+      "wallSource": "标准壁厚表（DN100 / PN25）"
+    },
+    {
+      "size": "DN125",
+      "pressure": "PN25",
+      "thickness": 3,
+      "outerDiameter": 139.7,
+      "source": "规模计算表!W120:Y120",
+      "wallSource": "标准壁厚表（DN125 / PN25）"
+    },
+    {
+      "size": "DN150",
+      "pressure": "PN25",
+      "thickness": 3,
+      "outerDiameter": 168.3,
+      "source": "规模计算表!W121:Y121",
+      "wallSource": "标准壁厚表（DN150 / PN25）"
+    },
+    {
+      "size": "DN200",
+      "pressure": "PN25",
+      "thickness": 3,
+      "outerDiameter": 219.1,
+      "source": "规模计算表!W122:Y122",
+      "wallSource": "标准壁厚表（DN200 / PN25）"
+    },
+    {
+      "size": "DN250",
+      "pressure": "PN25",
+      "thickness": 4,
+      "outerDiameter": 273,
+      "source": "规模计算表!W123:Y123",
+      "wallSource": "标准壁厚表（DN250 / PN25）"
+    },
+    {
+      "size": "DN25",
+      "pressure": "PN40",
+      "thickness": 2.5,
+      "outerDiameter": 32,
+      "source": "规模计算表!W124:Y124",
+      "wallSource": "标准壁厚表（DN25 / PN40）"
+    },
+    {
+      "size": "DN32",
+      "pressure": "PN40",
+      "thickness": 2.5,
+      "outerDiameter": 38,
+      "source": "规模计算表!W125:Y125",
+      "wallSource": "标准壁厚表（DN32 / PN40）"
+    },
+    {
+      "size": "DN40",
+      "pressure": "PN40",
+      "thickness": 2.5,
+      "outerDiameter": 48.3,
+      "source": "规模计算表!W126:Y126",
+      "wallSource": "标准壁厚表（DN40 / PN40）"
+    },
+    {
+      "size": "DN50",
+      "pressure": "PN40",
+      "thickness": 3,
+      "outerDiameter": 60.3,
+      "source": "规模计算表!W127:Y127",
+      "wallSource": "标准壁厚表（DN50 / PN40）"
+    },
+    {
+      "size": "DN65",
+      "pressure": "PN40",
+      "thickness": 3,
+      "outerDiameter": 76.1,
+      "source": "规模计算表!W128:Y128",
+      "wallSource": "标准壁厚表（DN65 / PN40）"
+    },
+    {
+      "size": "DN80",
+      "pressure": "PN40",
+      "thickness": 3,
+      "outerDiameter": 88.9,
+      "source": "规模计算表!W129:Y129",
+      "wallSource": "标准壁厚表（DN80 / PN40）"
+    },
+    {
+      "size": "DN100",
+      "pressure": "PN40",
+      "thickness": 3,
+      "outerDiameter": 114.3,
+      "source": "规模计算表!W130:Y130",
+      "wallSource": "标准壁厚表（DN100 / PN40）"
+    },
+    {
+      "size": "DN125",
+      "pressure": "PN40",
+      "thickness": 3,
+      "outerDiameter": 139.7,
+      "source": "规模计算表!W131:Y131",
+      "wallSource": "标准壁厚表（DN125 / PN40）"
+    },
+    {
+      "size": "DN150",
+      "pressure": "PN40",
+      "thickness": 3,
+      "outerDiameter": 168.3,
+      "source": "规模计算表!W132:Y132",
+      "wallSource": "标准壁厚表（DN150 / PN40）"
+    },
+    {
+      "size": "DN200",
+      "pressure": "PN40",
+      "thickness": 4,
+      "outerDiameter": 219.1,
+      "source": "规模计算表!W133:Y133",
+      "wallSource": "标准壁厚表（DN200 / PN40）"
+    },
+    {
+      "size": "DN250",
+      "pressure": "PN40",
+      "thickness": 5,
+      "outerDiameter": 273,
+      "source": "规模计算表!W134:Y134",
+      "wallSource": "标准壁厚表（DN250 / PN40）"
+    },
+    {
+      "size": "DN25",
+      "pressure": "PN63",
+      "thickness": 2.5,
+      "outerDiameter": 32,
+      "source": "规模计算表!W135:Y135",
+      "wallSource": "标准壁厚表（DN25 / PN63）"
+    },
+    {
+      "size": "DN32",
+      "pressure": "PN63",
+      "thickness": 2.5,
+      "outerDiameter": 38,
+      "source": "规模计算表!W136:Y136",
+      "wallSource": "标准壁厚表（DN32 / PN63）"
+    },
+    {
+      "size": "DN40",
+      "pressure": "PN63",
+      "thickness": 2.5,
+      "outerDiameter": 48.3,
+      "source": "规模计算表!W137:Y137",
+      "wallSource": "标准壁厚表（DN40 / PN63）"
+    },
+    {
+      "size": "DN50",
+      "pressure": "PN63",
+      "thickness": 3,
+      "outerDiameter": 60.3,
+      "source": "规模计算表!W138:Y138",
+      "wallSource": "标准壁厚表（DN50 / PN63）"
+    },
+    {
+      "size": "DN65",
+      "pressure": "PN63",
+      "thickness": 3,
+      "outerDiameter": 76.1,
+      "source": "规模计算表!W139:Y139",
+      "wallSource": "标准壁厚表（DN65 / PN63）"
+    },
+    {
+      "size": "DN80",
+      "pressure": "PN63",
+      "thickness": 3,
+      "outerDiameter": 88.9,
+      "source": "规模计算表!W140:Y140",
+      "wallSource": "标准壁厚表（DN80 / PN63）"
+    },
+    {
+      "size": "DN100",
+      "pressure": "PN63",
+      "thickness": 4,
+      "outerDiameter": 114.3,
+      "source": "规模计算表!W141:Y141",
+      "wallSource": "标准壁厚表（DN100 / PN63）"
+    },
+    {
+      "size": "DN125",
+      "pressure": "PN63",
+      "thickness": 5,
+      "outerDiameter": 139.7,
+      "source": "规模计算表!W142:Y142",
+      "wallSource": "标准壁厚表（DN125 / PN63）"
+    },
+    {
+      "size": "DN150",
+      "pressure": "PN63",
+      "thickness": 3,
+      "outerDiameter": 168.3,
+      "source": "规模计算表!W143:Y143",
+      "wallSource": "标准壁厚表（DN150 / PN63）"
+    },
+    {
+      "size": "DN200",
+      "pressure": "PN63",
+      "thickness": 4,
+      "outerDiameter": 219.1,
+      "source": "规模计算表!W144:Y144",
+      "wallSource": "标准壁厚表（DN200 / PN63）"
+    },
+    {
+      "size": "DN250",
+      "pressure": "PN63",
+      "thickness": 4,
+      "outerDiameter": 273,
+      "source": "规模计算表!W145:Y145",
+      "wallSource": "标准壁厚表（DN250 / PN63）"
+    },
+    {
+      "size": "DN25",
+      "pressure": "PN90",
+      "thickness": 2.5,
+      "outerDiameter": 32,
+      "source": "规模计算表!W146:Y146",
+      "wallSource": "标准壁厚表（DN25 / PN90）"
+    },
+    {
+      "size": "DN32",
+      "pressure": "PN90",
+      "thickness": 2.5,
+      "outerDiameter": 38,
+      "source": "规模计算表!W147:Y147",
+      "wallSource": "标准壁厚表（DN32 / PN90）"
+    },
+    {
+      "size": "DN40",
+      "pressure": "PN90",
+      "thickness": 2.5,
+      "outerDiameter": 48.3,
+      "source": "规模计算表!W148:Y148",
+      "wallSource": "标准壁厚表（DN40 / PN90）"
+    },
+    {
+      "size": "DN50",
+      "pressure": "PN90",
+      "thickness": 3,
+      "outerDiameter": 60.3,
+      "source": "规模计算表!W149:Y149",
+      "wallSource": "标准壁厚表（DN50 / PN90）"
+    },
+    {
+      "size": "DN65",
+      "pressure": "PN90",
+      "thickness": 3,
+      "outerDiameter": 76.1,
+      "source": "规模计算表!W150:Y150",
+      "wallSource": "标准壁厚表（DN65 / PN90）"
+    },
+    {
+      "size": "DN80",
+      "pressure": "PN90",
+      "thickness": 3,
+      "outerDiameter": 88.9,
+      "source": "规模计算表!W151:Y151",
+      "wallSource": "标准壁厚表（DN80 / PN90）"
+    },
+    {
+      "size": "DN100",
+      "pressure": "PN90",
+      "thickness": 3,
+      "outerDiameter": 114.3,
+      "source": "规模计算表!W152:Y152",
+      "wallSource": "标准壁厚表（DN100 / PN90）"
+    },
+    {
+      "size": "DN125",
+      "pressure": "PN90",
+      "thickness": 3,
+      "outerDiameter": 139.7,
+      "source": "规模计算表!W153:Y153",
+      "wallSource": "标准壁厚表（DN125 / PN90）"
+    },
+    {
+      "size": "DN150",
+      "pressure": "PN90",
+      "thickness": 4,
+      "outerDiameter": 168.3,
+      "source": "规模计算表!W154:Y154",
+      "wallSource": "标准壁厚表（DN150 / PN90）"
+    },
+    {
+      "size": "DN200",
+      "pressure": "PN90",
+      "thickness": 5,
+      "outerDiameter": 219.1,
+      "source": "规模计算表!W155:Y155",
+      "wallSource": "标准壁厚表（DN200 / PN90）"
+    },
+    {
+      "size": "DN250",
+      "pressure": "PN90",
+      "thickness": 6,
+      "outerDiameter": 273,
+      "source": "规模计算表!W156:Y156",
+      "wallSource": "标准壁厚表（DN250 / PN90）"
+    },
+    {
+      "size": "DN25",
+      "pressure": "PN120",
+      "thickness": 2.5,
+      "outerDiameter": 32,
+      "source": "规模计算表!W157:Y157",
+      "wallSource": "标准壁厚表（DN25 / PN120）"
+    },
+    {
+      "size": "DN32",
+      "pressure": "PN120",
+      "thickness": 2.5,
+      "outerDiameter": 38,
+      "source": "规模计算表!W158:Y158",
+      "wallSource": "标准壁厚表（DN32 / PN120）"
+    },
+    {
+      "size": "DN40",
+      "pressure": "PN120",
+      "thickness": 2.5,
+      "outerDiameter": 48.3,
+      "source": "规模计算表!W159:Y159",
+      "wallSource": "标准壁厚表（DN40 / PN120）"
+    },
+    {
+      "size": "DN50",
+      "pressure": "PN120",
+      "thickness": 3,
+      "outerDiameter": 60.3,
+      "source": "规模计算表!W160:Y160",
+      "wallSource": "标准壁厚表（DN50 / PN120）"
+    },
+    {
+      "size": "DN65",
+      "pressure": "PN120",
+      "thickness": 3,
+      "outerDiameter": 76.1,
+      "source": "规模计算表!W161:Y161",
+      "wallSource": "标准壁厚表（DN65 / PN120）"
+    },
+    {
+      "size": "DN80",
+      "pressure": "PN120",
+      "thickness": 3,
+      "outerDiameter": 88.9,
+      "source": "规模计算表!W162:Y162",
+      "wallSource": "标准壁厚表（DN80 / PN120）"
+    },
+    {
+      "size": "DN100",
+      "pressure": "PN120",
+      "thickness": 4,
+      "outerDiameter": 114.3,
+      "source": "规模计算表!W163:Y163",
+      "wallSource": "标准壁厚表（DN100 / PN120）"
+    },
+    {
+      "size": "DN125",
+      "pressure": "PN120",
+      "thickness": 4,
+      "outerDiameter": 139.7,
+      "source": "规模计算表!W164:Y164",
+      "wallSource": "标准壁厚表（DN125 / PN120）"
+    },
+    {
+      "size": "DN150",
+      "pressure": "PN120",
+      "thickness": 5,
+      "outerDiameter": 168.3,
+      "source": "规模计算表!W165:Y165",
+      "wallSource": "标准壁厚表（DN150 / PN120）"
+    },
+    {
+      "size": "DN200",
+      "pressure": "PN120",
+      "thickness": 6,
+      "outerDiameter": 219.1,
+      "source": "规模计算表!W166:Y166",
+      "wallSource": "标准壁厚表（DN200 / PN120）"
+    },
+    {
+      "size": "DN250",
+      "pressure": "PN120",
+      "thickness": 8,
+      "outerDiameter": 273,
+      "source": "规模计算表!W167:Y167",
+      "wallSource": "标准壁厚表（DN250 / PN120）"
+    }
+  ],
+  "flangeRule": {
+    "formula": "$B$3*2+8",
+    "status": "unconfirmed",
+    "reason": "B3为项目抬头，不可作为部件数量依据"
+  },
+  "clampRule": {
+    "formula": "$J$97*4",
+    "source": "规模计算表!N100:N107",
+    "scope": "明确指定的一组内循环管段；不得按候选管径重复累计"
+  }
+}

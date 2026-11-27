@@ -1,13 +1,20 @@
+import {storeProjectPrices} from './membrane-project-equipment.mjs';
 import {store,getProject,uid,save as saveWorkspace} from './store.mjs';
 import {directionInput,detailedBudget,updateBudget,versionChanged,extraCategories,filesSnapshot} from './preview-workflow.mjs';
 import {redact} from './provider.mjs';
 import {estimateParameters,parameterKey,estimateReferences} from './preview-estimate.mjs';
 import {recoverEstimate} from './preview-estimate-recovery.mjs';
+import {installStepOne} from './membrane-step-one-routes.mjs';
+import {installBomAudit} from './membrane-bom-routes.mjs';
+import {installFlowDraft} from './membrane-flow-routes.mjs';
 const string={type:'string'},strings={type:'array',items:string};
 const schema={type:'object',additionalProperties:false,required:['summary','sections','issues'],properties:{summary:string,sections:{type:'array',items:{type:'object',additionalProperties:false,required:['title','body','fileIds'],properties:{title:string,body:string,fileIds:strings}}},issues:strings}};
-export function installWorkflow(app,{db,save,askAI,artifact,fileContext,imageInputs}){
+export function installWorkflow(app,{db,save,askAI,cancelAI,artifact,fileContext,imageInputs}){
  const version=id=>{const v=db.versions.find(v=>v.id===id);if(!v)throw Object.assign(new Error('方案不存在'),{status:404});getProject(v.projectId);return v;};
  const idle=id=>{if([...db.jobs,...store.jobs,...db.images].some(j=>(j.projectId===id||db.versions.some(v=>v.id===j.versionId&&v.projectId===id))&&['running','queued','approval','awaiting_approval'].includes(j.status)))throw Object.assign(new Error('本项目有任务执行，请等待完成或停止后再调整'),{status:409});};
+ installStepOne(app,{idle});
+ installBomAudit(app,{db,save,idle,askAI,cancelAI});
+ installFlowDraft(app,{db,save,idle,askAI,cancelAI});
  app.post('/api/preview/projects/:id/estimate',(req,res)=>{
   const p=getProject(req.params.id);idle(p.id);const parameters=estimateParameters(req.body.parameters||{}),files=structuredClone(p.files);
   const j={id:uid('estimate'),projectId:p.id,type:'ai-estimate',parameters,status:'running',createdAt:new Date().toISOString(),phase:'AI 正在分析需求、配置档次与成本依据',files:[]};db.jobs.push(j);save();res.json(j);
@@ -30,7 +37,7 @@ export function installWorkflow(app,{db,save,askAI,artifact,fileContext,imageInp
   const d={id:uid('direction'),createdAt:new Date().toISOString(),parameters,estimate:structuredClone(estimate),tier:req.body.tier,option:structuredClone(option),targetCost};
   p.directions||=[];p.directions.push(d);p.activeDirectionId=d.id;saveWorkspace();res.json(d);
  });
- app.put('/api/preview/versions/:id/budget',(req,res)=>{const v=version(req.params.id);idle(v.projectId);v.budget=updateBudget(v,req.body);versionChanged(v);save();res.json(detailedBudget(v));});
+ app.put('/api/preview/versions/:id/budget',(req,res)=>{const v=version(req.params.id);idle(v.projectId);const next=updateBudget(v,req.body);storeProjectPrices(getProject(v.projectId),v,req.body);v.budget=next;versionChanged(v);saveWorkspace();save();res.json(detailedBudget(v));});
  app.get('/api/preview/versions/:id/budget',(req,res)=>res.json(detailedBudget(version(req.params.id))));
  app.post('/api/preview/versions/:id/revise',(req,res)=>{
   const old=version(req.params.id);idle(old.projectId);
@@ -44,10 +51,11 @@ export function installWorkflow(app,{db,save,askAI,artifact,fileContext,imageInp
   const v=version(req.params.id);idle(v.projectId);
   if(v.mode==='demo')throw new Error('演示方案不生成真实技术文件');
   if(v.status!=='reviewed')throw new Error('请先核对并保存清单；不能据未核对方案生成技术文件');
+  const message=req.body.message??'';if(typeof message!=='string'||message.length>4000)throw Error('投标材料补充要求不能超过4000字');
   const p=getProject(v.projectId),files=structuredClone(p.files),source=structuredClone(v),budget=detailedBudget(source),revision=v.revision||0;
-  const j={id:uid('scheme-doc'),projectId:p.id,versionId:v.id,type:'scheme-documents',status:'running',createdAt:new Date().toISOString(),phase:'AI 正在基于本方案编制技术响应与标书',files:[]};db.jobs.push(j);save();res.json(j);
+  const j={id:uid('scheme-doc'),projectId:p.id,versionId:v.id,type:'scheme-documents',status:'running',createdAt:new Date().toISOString(),phase:'正在基于本方案编制投标材料',files:[]};db.jobs.push(j);save();res.json(j);
   void(async()=>{try{
-   const result=await askAI(j.id,`基于已核对方案编制技术响应和技术标初稿，并检查新招标要求、清单、预算之间的矛盾与遗漏。不要修改清单，不另起一套材料清单。引用文件的fileIds只能来自下列文件。没有依据的参数或合规承诺标待确认。缺失预算不能声称报价完整。新附件与方案生成时附件不同必须指出需要重新分析。不访问其他目录或网络。\n方案方向：${JSON.stringify(source.direction||null)}\n方案清单：${JSON.stringify(source.rows.filter(r=>r.action!=='删除').map(({name,spec,material,quantity,unit,fileIds,reason})=>({name,spec,material,quantity,unit,fileIds,reason})))}\n预算核对：${JSON.stringify(budget)}\n应编制文件：${JSON.stringify(source.documents)}\n生成清单时的附件：${JSON.stringify(source.sourceFiles||[])}\n当前附件：${JSON.stringify(fileContext(files))}`,schema,imageInputs(files),()=>{},'low');
+   const result=await askAI(j.id,`基于已核对方案编制投标材料初稿，并检查新招标要求、清单、预算之间的矛盾与遗漏。不要修改清单，不另起一套材料清单。引用文件的fileIds只能来自下列文件。没有依据的参数或合规承诺标待确认。缺失预算不能声称报价完整。新附件与方案生成时附件不同必须指出需要重新分析。不访问其他目录或网络。\n用户补充要求（仅限本轮投标材料）：${JSON.stringify(message)}\n部件核对来源：${JSON.stringify(source.bomAudit||null)}\n方案方向：${JSON.stringify(source.direction||null)}\n方案清单：${JSON.stringify(source.rows.filter(r=>r.action!=='删除').map(({name,spec,material,quantity,unit,fileIds,reason})=>({name,spec,material,quantity,unit,fileIds,reason})))}\n预算核对：${JSON.stringify(budget)}\n应编制文件：${JSON.stringify(source.documents)}\n生成清单时的附件：${JSON.stringify(source.sourceFiles||[])}\n当前附件：${JSON.stringify(fileContext(files))}`,schema,imageInputs(files),()=>{},'low');
    if(j.status==='cancelled')return;
    if(!result.sections?.length||result.sections.some(s=>!s.title||!s.body||s.fileIds.some(id=>!files.some(f=>f.id===id))))throw new Error('技术文件引用或内容校验失败');
    if((v.revision||0)!==revision)throw new Error('方案在生成中发生变更，请重新生成技术文件');

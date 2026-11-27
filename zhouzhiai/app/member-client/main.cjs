@@ -56,7 +56,7 @@ async function start(){
  session.on('will-download',(_event,item)=>{item.setSaveDialogOptions({title:'保存舟知成果',defaultPath:path.join(app.getPath('downloads'),path.basename(item.getFilename()))});});
  let reconnecting=false;
  const reconnect=async()=>{if(reconnecting)return;reconnecting=true;try{if(deployment)origin=await selectEndpoint(deployment);await window.loadURL(origin+'/member');}catch{dialog.showErrorBox('舟知','暂时无法连接工作区，请检查网络后重试。');}finally{reconnecting=false;}};
- Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'舟知',submenu:[{label:'刷新',click:()=>deployment?reconnect():window.webContents.reload()},{label:'显示桌面助手',click:()=>companion?.show()},{label:'退出',role:'quit'}]},{label:'编辑',submenu:[{role:'undo'},{role:'redo'},{type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]}]));
+ Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'舟知',submenu:[{label:'刷新',click:()=>deployment?reconnect():window.webContents.reload()},{label:'显示桌面助手',click:()=>companion?.show()},{label:'退出',role:'quit'}]},{label:'编辑',submenu:[{label:'撤销',role:'undo'},{label:'重做',role:'redo'},{type:'separator'},{label:'剪切',role:'cut'},{label:'复制',role:'copy'},{label:'粘贴',role:'paste'},{label:'全选',role:'selectAll'}]}]));
  window.webContents.on('did-fail-load',(_event,code,_description,_url,isMainFrame)=>{if(isMainFrame&&code!==-3)dialog.showErrorBox('舟知','暂时无法连接工作区，请检查网络后点击“舟知 → 刷新”。');});
  startupPhase='workspace-loading';await window.loadURL(origin+'/member');startupPhase='ready';logStartup('ready');
  window.on('close',event=>{if(companion&&!quitting){event.preventDefault();window.hide();}});

@@ -1,0 +1,13 @@
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs/promises';import os from 'node:os';import path from 'node:path';import ExcelJS from 'exceljs';import JSZip from 'jszip';
+import {formulaProvesBlank} from '../server/office-formula-blank.mjs';import {verifyOfficeContent} from '../server/office-content.mjs';
+test('status-gated empty branch is proved only from explicit planned literal text',()=>{
+ const p=new Map([['J9','待确认'],['J8','已确认'],['A1','a"b'],['A2','READY'],['N1',0],['F1',{formula:'IF(J9="已确认",1,"待确认")'}]]);
+ for(const f of ['IF(J9="已确认",C9*G9,"")','IF($J$9="待确认","",C9*G9)','IF(A1="a""b","",1)','IF(A2="ready","",1)'])assert(formulaProvesBlank(f,p),f);
+ for(const f of ['IF(J8="已确认",C8*G8,"")','IF(J9="待确认",1,"")','IF(M1="已确认",1,"")','IF(N1="已确认",1,"")','IF(F1="已确认",1,"")','IF(J9="已确认",1,0)','IF(J9="已确认",1,"")+0','IF(J9="已确认",1,"")junk'])assert(!formulaProvesBlank(f,p),f);
+});
+test('real status-gated XLSX empty cache passes; zero, text, error and absent caches remain blocked',async t=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'zhouzhi-status-blank-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));const file=path.join(dir,'status.xlsx'),wb=new ExcelJS.Workbook(),s=wb.addWorksheet('明细'),formula='IF(C5="已确认",B5*0.5,"")',plan={sheets:[{name:'明细',columns:[{label:'编号',kind:'text'},{label:'件数',kind:'number'},{label:'状态',kind:'text'},{label:'合计kg',kind:'number'}],rows:[['0025',null,'待确认',{formula}]]}]};s.getCell('A2').value='核对';s.getRow(4).values=plan.sheets[0].columns.map(c=>c.label);s.getRow(5).values=['0025',null,'待确认',{formula}];await wb.xlsx.writeFile(file);
+ const z=await JSZip.loadAsync(await fs.readFile(file)),part='xl/worksheets/sheet1.xml',pattern=/<c\b[^>]*r="D5"[^>]*>([\s\S]*?)<\/c>/;
+ const xml=await z.file(part).async('string'),cell=(body,type,cache)=>'<c r="D5" t="'+type+'">'+body.replace(/<v>[\s\S]*?<\/v>/g,'')+cache+'</c>';z.file(part,xml.replace(pattern,(_m,b)=>cell(b,'str','<v></v>')));const good=await z.generateAsync({type:'nodebuffer'});await fs.writeFile(file,good);const options={format:'xlsx',title:'核对',workbook:plan};assert.equal((await verifyOfficeContent(file,options)).guardedBlankFormulaCells,1);
+ for(const [type,cache] of [['n','<v>0</v>'],['str','<v>待确认</v>'],['e','<v>#VALUE!</v>'],['str','']]){const copy=await JSZip.loadAsync(good),text=await copy.file(part).async('string');copy.file(part,text.replace(pattern,(_m,b)=>cell(b,type,cache)));await fs.writeFile(file,await copy.generateAsync({type:'nodebuffer'}));await assert.rejects(verifyOfficeContent(file,options),{code:'OFFICE_CONTENT_FAILED'});}
+});

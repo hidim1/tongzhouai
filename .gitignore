@@ -20,3 +20,8 @@ app/docs/IMPLEMENTATION.md
 *.key
 *.p12
 *.log
+
+# Site-provided engineering workbooks and machine-specific client binding
+/zhouzhiai/app/server/templates/membrane-step-one/*.xlsx
+/zhouzhiai/app/tests/fixtures/membrane-boundary-legacy-scale.xlsx
+/zhouzhiai/app/computer-client/deployment.json

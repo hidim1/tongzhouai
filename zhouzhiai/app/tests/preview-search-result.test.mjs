@@ -32,3 +32,8 @@ test('公开任务不携带后台来源，引用上下文只来自同一对话�
  assert.equal(conversationReferences([own,other,{...own,status:'failed'}],'mine').length,1);
  assert.match(webSearchInstructions,/后台 sources/);assert.match(webSearchInstructions,/不附来源列表/);assert.match(webSearchInstructions,/不照搬搜索摘要/);assert.match(webSearchInstructions,/证据不足/);assert.match(webSearchInstructions,/不自动附加来源页/);
 });
+test('公开任务错误隐藏会话运行细节并保留后台原始诊断',()=>{
+ const raw='no rollout found for thread id synthetic-private-id',job={type:'general',error:raw};
+ const result=publicAssistantJob(job);assert.doesNotMatch(result.error,/rollout|thread|synthetic/);assert.equal(job.error,raw);
+ assert.equal(publicAssistantJob({error:'请补充要翻译的文件'}).error,'请补充要翻译的文件');
+});

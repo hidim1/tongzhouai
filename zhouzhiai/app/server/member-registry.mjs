@@ -57,6 +57,7 @@ export class MemberRegistry {
   activate(username,code,installation,address){
     const {user,key,installationHash}=this.identity(username,installation,address);
     if(!user||user.disabled)throw new Error('账号或激活信息不正确');
+    if(user.activationRequired===false)throw new Error('测试账号无需激活，请直接登录');
     // All checks and the atomic write occur synchronously in this single gateway process.
     if(user.activatedAt||user.installationHash)throw new Error('账号已激活，请前往登录；如登录提示授权不匹配，请联系管理员');
     const normalized=normalizeActivationCode(code);
@@ -66,7 +67,20 @@ export class MemberRegistry {
     try{this.save();}catch(error){Object.assign(user,previous);throw error;}
     this.attempts.delete(key);return {ok:true}; // Activation never authenticates a session or changes a password.
   }
-  login(username,password,installation,address){const {user,key,installationHash}=this.credentials(username,password,installation,address);if(!user.activatedAt)throw new Error('账号尚未激活，请先完成激活');if(!equal(user.installationHash,installationHash))throw new Error('账号已激活，但当前安装授权不匹配，请联系管理员重新授权');this.attempts.delete(key);return this.session(user);}
+  login(username,password,installation,address){const {user,key,installationHash}=this.credentials(username,password,installation,address);if(user.activationRequired!==false){if(!user.activatedAt)throw new Error('账号尚未激活，请先完成激活');if(!equal(user.installationHash,installationHash))throw new Error('账号已激活，但当前安装授权不匹配，请联系管理员重新授权');}this.attempts.delete(key);return this.session(user,user.activationRequired===false?installationHash:undefined);}
+  // Browser authentication is a separate channel. It never changes desktop activation or device binding.
+  loginBrowser(username,password,browser,address){
+    const {user,key,installationHash}=this.credentials(username,password,browser,address);
+    if(user.activationRequired!==false&&!user.activatedAt)throw Error('账号尚未激活，请先在舟知安装版完成激活');
+    const token=this.session(user,installationHash,'browser');this.attempts.delete(key);return token;
+  }
+  authenticateBrowser(token,browser){
+    if(!/^[a-f0-9]{64}$/.test(token||'')||!/^[a-f0-9]{64}$/.test(browser||''))return null;
+    const session=this.data.sessions.find(s=>s.channel==='browser'&&equal(s.tokenHash,digest(token))&&s.expires>this.now());
+    const user=session&&this.data.users.find(u=>u.id===session.userId&&!u.disabled);
+    if(!user||user.activationRequired!==false&&!user.activatedAt||!equal(session.installationHash,digest(browser)))return null;
+    return {id:user.id,username:user.username,role:'member'};
+  }
   // Administrator maintenance only. Never rename the stored username or workspace id.
   applyEmailAliases(assignments){
     if(!Array.isArray(assignments)||assignments.length!==10)throw Error('须提供10个常规账号的邮箱对应关系');
@@ -100,10 +114,21 @@ export class MemberRegistry {
     const user=this.data.users.find(u=>u.username===username),normalized=normalizeActivationCode(code);
     if(!user||!normalized)throw new Error('账号或激活码格式不正确');
     user.activationHash=digest(normalized);user.installationHash=null;user.activatedAt=null;
+    if(user.activationRequired===false)user.activationRequired=true;
     this.data.sessions=this.data.sessions.filter(s=>s.userId!==user.id);
     this.save();return {username:user.username,activated:false};
   }
-  session(user){const token=randomBytes(32).toString('hex');this.data.sessions=this.data.sessions.filter(s=>s.expires>this.now());this.data.sessions.push({tokenHash:digest(token),userId:user.id,expires:this.now()+12*3600000});this.save();return token;}
-  authenticate(token,installation){if(!/^[a-f0-9]{64}$/.test(token||'')||!/^[a-f0-9]{64}$/.test(installation||''))return null;const session=this.data.sessions.find(s=>equal(s.tokenHash,digest(token))&&s.expires>this.now());const user=session&&this.data.users.find(u=>u.id===session.userId&&!u.disabled);return user&&equal(user.installationHash,digest(installation))?{id:user.id,username:user.username,role:'member'}:null;}
+  // Local administrator maintenance only. No public endpoint can enable exemption.
+  disableTestActivation(username){
+    if(username!=='zhouzhics')throw Error('仅允许调整指定测试账号');
+    const user=this.data.users.find(u=>u.username===username);if(!user)throw Error('测试账号不存在');
+    const previousUsers=this.data.users,previousSessions=this.data.sessions;
+    this.data.users=this.data.users.map(u=>u===user?{...u,activationRequired:false,activationHash:null,installationHash:null,activatedAt:null}:u);
+    this.data.sessions=this.data.sessions.filter(s=>s.userId!==user.id);
+    try{this.save();}catch(error){this.data.users=previousUsers;this.data.sessions=previousSessions;throw error;}
+    return {username,activationRequired:false};
+  }
+  session(user,installationHash,channel){const token=randomBytes(32).toString('hex'),previous=this.data.sessions;this.data.sessions=this.data.sessions.filter(s=>s.expires>this.now()||installationHash&&s.userId!==user.id);this.data.sessions.push({tokenHash:digest(token),userId:user.id,expires:this.now()+12*3600000,...(installationHash?{installationHash}:{}),...(channel?{channel}:{})});try{this.save();}catch(error){this.data.sessions=previous;throw error;}return token;}
+  authenticate(token,installation){if(!/^[a-f0-9]{64}$/.test(token||'')||!/^[a-f0-9]{64}$/.test(installation||''))return null;const session=this.data.sessions.find(s=>s.channel!=='browser'&&equal(s.tokenHash,digest(token))&&s.expires>this.now());const user=session&&this.data.users.find(u=>u.id===session.userId&&!u.disabled);const binding=user?.activationRequired===false?session?.installationHash:user?.installationHash;return user&&equal(binding,digest(installation))?{id:user.id,username:user.username,role:'member'}:null;}
   logout(token){this.data.sessions=this.data.sessions.filter(s=>!equal(s.tokenHash,digest(token||'')));this.save();}
 }

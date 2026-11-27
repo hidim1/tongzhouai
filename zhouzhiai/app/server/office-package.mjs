@@ -5,7 +5,10 @@ export function xml(source){if(/<!DOCTYPE|<!ENTITY/i.test(source))throw Error('�
 export const tags=($,name,root=null)=>(root?root.find('*'):$('*')).filter((_i,n)=>n.name?.split(':').at(-1)===name);
 export const tagPrefix=node=>node?.name?.includes(':')?node.name.split(':')[0]+':':'';
 export async function officePackage(file){
- const bytes=fs.readFileSync(file);if(bytes.length>30*1024*1024)throw Error('文件过大');
+ return officePackageBytes(fs.readFileSync(file));
+}
+export async function officePackageBytes(bytes){
+ if(!Buffer.isBuffer(bytes)||bytes.length>30*1024*1024)throw Error('文件过大或内容无效');
  let end=-1;for(let i=bytes.length-22;i>=Math.max(0,bytes.length-65557);i--)if(bytes.readUInt32LE(i)===0x06054b50){end=i;break;}
  if(end<0)throw Error('Office文件结构无效');const count=bytes.readUInt16LE(end+10),start=bytes.readUInt32LE(end+16);if(count>10000||count===65535||start>=bytes.length)throw Error('Office文件结构过大或不受支持');
  let at=start,total=0;for(let i=0;i<count;i++){if(at+46>bytes.length||bytes.readUInt32LE(at)!==0x02014b50)throw Error('Office目录无效');const size=bytes.readUInt32LE(at+24);total+=size;if(size>40*1024*1024||total>200*1024*1024)throw Error('文件解压内容过大');at+=46+bytes.readUInt16LE(at+28)+bytes.readUInt16LE(at+30)+bytes.readUInt16LE(at+32);}
@@ -31,7 +34,7 @@ export async function readWorkbook(file){
  const strings=[];if(zip.file('xl/sharedStrings.xml')){const $=await readPart(zip,'xl/sharedStrings.xml');tags($,'si').each((_i,n)=>strings.push(tags($,'t',$(n)).toArray().map(t=>$(t).text()).join('')));}
  const sheets=[];for(const node of tags(wb,'sheet').toArray()){
   const s=wb(node),target=map.get(s.attr('r:id'));if(!target||target.includes('..')||target.startsWith('/')&&!target.startsWith('/xl/'))throw Error('工作表引用无效');const $=await readPart(zip,target.startsWith('/xl/')?target.slice(1):'xl/'+target),rows=[],cells=[];
-  for(const n of tags($,'row').toArray()){const row={};for(const cell of tags($,'c',$(n)).toArray()){const e=$(cell),address=e.attr('r');if(!/^[A-Z]{1,3}[1-9]\d*$/.test(address||''))throw Error('单元格地址无效');const raw=tags($,'v',e).text(),type=e.attr('t');let value=type==='s'?strings[Number(raw)]:type==='inlineStr'?tags($,'t',e).text():type==='b'?raw==='1':type==='str'||type==='e'?raw:raw===''?null:Number(raw);if(value===undefined)throw Error('共享字符串缺失');if(value!==null){row[address]=String(value);cells.push({address,value,type:type||'number',...(tags($,'f',e).length?{formula:tags($,'f',e).text()}:{})});}}
+  for(const n of tags($,'row').toArray()){const row={};for(const cell of tags($,'c',$(n)).toArray()){const e=$(cell),address=e.attr('r');if(!/^[A-Z]{1,3}[1-9]\d*$/.test(address||''))throw Error('单元格地址无效');const raw=tags($,'v',e).text(),type=e.attr('t');let value=type==='s'?strings[Number(raw)]:type==='inlineStr'?tags($,'t',e).text():type==='b'?raw==='1':type==='str'||type==='e'?raw:raw===''?null:Number(raw);if(value===undefined)throw Error('共享字符串缺失');const formula=tags($,'f',e).text();if(value!==null||formula){row[address]=value===null?'':String(value);cells.push({address,value,type:type||'number',...(formula?{formula}:{})});}}
    if(Object.keys(row).length)rows.push(row);
   }sheets.push({name:s.attr('name'),rows,cells});
  }

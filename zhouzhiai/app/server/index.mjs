@@ -2,6 +2,7 @@ import express from "express";
 import { installPreview, hasPreviewWork } from './preview-routes.mjs';
 import { previewAI,askAI,cancelAI } from './preview-ai.mjs';
 import {installKnowledgeAI} from './knowledge-ai.mjs';
+import {installKnowledgeDiagnosis} from './knowledge-diagnosis.mjs';
 import multer from "multer";
 import fs from "node:fs";
 import path from "node:path";
@@ -102,11 +103,13 @@ const cleanFile = ({ path: _, text, tables, sheets, ...f }) => ({
   textPreview: (text || "").slice(0, 12000),
 });
 installPreview(app);
+const knowledgeDiagnosis=installKnowledgeDiagnosis(app,{dataDir:DATA,knowledgeDir:process.env.ZHOUZHI_KNOWLEDGE_DATA||DATA,ask:askAI,cancel:cancelAI});
 app.get('/api/knowledge/status',(_req,res)=>res.json(knowledgeSummary(DATA,{admin:!isMember()})));
 app.get('/api/knowledge/tips',(req,res)=>{try{res.json({tips:req.query.format==='2'?desktopKnowledgeTips(DATA):knowledgeTips(DATA)});}catch{res.status(503).json({tips:[],error:'知识提示暂时无法读取'});}});
 if(!isMember())installKnowledgeAI(app,{dataDir:DATA,ask:askAI,cancel:cancelAI,isAdmin:()=>!isMember()});
 const cleanProject = (p) => ({
   ...p,
+  stepOneFiles: p.stepOneFiles ? {uploads:p.stepOneFiles.uploads.map(({analysis:_,applied:__,path:___,...d})=>d),exports:p.stepOneFiles.exports.map(({path:_,...d})=>d)} : undefined,
   files: p.files.map(cleanFile),
   artifacts: p.artifacts.map(({ path: _, ...a }) => a),
 });
@@ -149,7 +152,7 @@ app.get("/api/bootstrap", (req, res) =>
 );
 app.post("/api/engine/connect", async (req, res) => {
   if (
-    hasPreviewWork() || store.jobs.some((j) => ["running", "approval", "queued"].includes(j.status))
+    knowledgeDiagnosis.isRunning() || hasPreviewWork() || store.jobs.some((j) => ["running", "approval", "queued"].includes(j.status))
   )
     return res.status(409).json({ error: "请先停止运行中的任务" });
   codex.ready = null;
@@ -175,7 +178,7 @@ app.put("/api/engine/provider", async (req, res) => {
   if (providerChanging)
     return res.status(409).json({ error: "API 连接正在保存，请稍候" });
   if (
-    hasPreviewWork() || store.jobs.some((j) => ["running", "approval", "queued"].includes(j.status))
+    knowledgeDiagnosis.isRunning() || hasPreviewWork() || store.jobs.some((j) => ["running", "approval", "queued"].includes(j.status))
   )
     return res.status(409).json({ error: "请先停止运行中的任务，再切换 API" });
   providerChanging = true;

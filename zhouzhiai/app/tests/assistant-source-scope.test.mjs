@@ -28,7 +28,7 @@ test('未选源、同名歧义要求确认；版本环和冲突ID不能冒充有
   assert.throws(()=>assertEditSource(job([{id:'x',parentId:'a'},{id:'x',parentId:'b'}]),{id:'x',name:'冲突.docx'}),unauthorized);
   assert.equal(assertEditSource({files:[]},original),true,'旧任务未保存contract时维持既有权限检查');
   assert.equal(assertEditSource({taskContract:{mode:'create',sourceFileIds:[]}},original),true);
-  assert.equal(assertEditSource({taskContract:{mode:'edit',sourceFileIds:[]}}, {id:'p',name:'既有演示.pptx'}),true,'本轮不更改PPT能力');
+  assert.throws(()=>assertEditSource({taskContract:{mode:'edit',sourceFileIds:[]}}, {id:'p',name:'既有演示.pptx'}),e=>e.code==='TASK_NEEDS_INPUT','PPT也必须确认原件');
 });
 
 test('真实Markdown编辑工具阻断B，允许A与A的新版本连续修改，原件保持不变',async t=>{
@@ -49,12 +49,22 @@ test('真实Markdown编辑工具阻断B，允许A与A的新版本连续修改，
   assert.equal(await fs.readFile(a.path,'utf8'),a.text);assert.equal(await fs.readFile(b.path,'utf8'),b.text);assert.equal(modelCalls,0);
 });
 
-test('Word与Excel结构编辑入口同样阻断未选中原件，先拒绝而非开始写文件',async()=>{
-  for(const [format,tool] of [['docx','zhouzhi_edit_template'],['xlsx','zhouzhi_edit_workbook']]){
+test('Word、PPT与Excel结构编辑入口同样阻断未选中原件，先拒绝而非开始写文件',async()=>{
+  for(const [format,tool] of [['docx','zhouzhi_edit_template'],['pptx','zhouzhi_edit_template'],['xlsx','zhouzhi_edit_workbook']]){
     const files=['a','b'].map(id=>({id,name:id+'.'+format,path:'/not-a-real-file/'+id+'.'+format,text:'已解析',visualMetadataVersion:2,cellMetadataVersion:2}));
     const state={...job(),id:'blocked-'+format,status:'running',message:'修改A',deliveryFormats:[format],fileIds:['a','b'],checkpoint:{}};
     const tools=createAssistantTools({session:{files,messages:[]},job:state,save(){},askAI:async()=>{throw Error('不应开始审核');}});
     const result=await tools.execute(tool,{id:'b',title:'修订',fingerprint:'not-needed',operations:[]},'blocked-call');
     assert.equal(result.success,false);assert.match(value(result).error,/已确认的原件/);assert.equal(state.files.length,0);
   }
+});
+
+test('本轮参考资料可读但所有原件编辑工具都不得改写，转换任务也不能绕过',async t=>{
+ const {operationReadIds}=await import('../server/assistant-source-scope.mjs');
+ const contract={mode:'edit',sourceFileIds:['a'],referenceFileIds:['g']};assert.deepEqual([...operationReadIds(contract)],['a','g']);
+ for(const mode of ['edit','convert','create'])assert.throws(()=>assertEditSource({taskContract:{...contract,mode},files:[]},{id:'g',name:'参考.md'}),unauthorized);
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'zhouzhi-reference-scope-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));const reference={id:'g',name:'参考.md',path:path.join(dir,'reference.md'),text:'密封圈 = sealing ring'};await fs.writeFile(reference.path,reference.text);
+ const state={id:'reference-scope',status:'running',message:'参考对照表翻译原件',taskContract:contract,files:[],fileIds:['a','g'],deliveryFormats:['md'],checkpoint:{}};const tools=createAssistantTools({session:{files:[reference],messages:[]},job:state,save(){}});
+ const read=await tools.execute('zhouzhi_read_file',{id:'g',offset:0,limit:1000},'read-reference');assert.equal(read.success,true);assert.equal(value(read).text,reference.text);
+ const edit=await tools.execute('zhouzhi_edit_file',{id:'g',title:'错误修订',replacements:[{part:'',find:'密封圈',replace:'改掉'}],cells:[]},'edit-reference');assert.equal(edit.success,false);assert.match(value(edit).error,/仅作为本轮参考/);assert.equal(await fs.readFile(reference.path,'utf8'),reference.text);assert.equal(state.files.length,0);
 });

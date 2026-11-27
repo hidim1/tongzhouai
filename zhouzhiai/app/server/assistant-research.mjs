@@ -1,33 +1,35 @@
 import dns from 'node:dns/promises';import http from 'node:http';import https from 'node:https';import {isIP} from 'node:net';import {createHash} from 'node:crypto';import {load} from 'cheerio';
 import {normalizeSources} from './preview-search.mjs';
 import {extractText,getDocumentProxy} from 'unpdf';
+import {publicLookup} from './assistant-public-dns.mjs';
 export function publicAddress(address){
  if(isIP(address)===4){const p=address.split('.').map(Number);return !(p[0]===0||p[0]===10||p[0]===127||p[0]>=224||p[0]===169&&p[1]===254||p[0]===172&&p[1]>=16&&p[1]<=31||p[0]===192&&(p[1]===168||p[1]===0&&(p[2]===0||p[2]===2)||p[1]===88&&p[2]===99)||p[0]===100&&p[1]>=64&&p[1]<=127||p[0]===198&&(p[1]===18||p[1]===19||p[1]===51&&p[2]===100)||p[0]===203&&p[1]===0&&p[2]===113);}
  if(isIP(address)===6){const a=address.toLowerCase();return /^2[0-9a-f]{3}:/.test(a)&&!/^2001:(?:db8|0|2|10|20):/.test(a);}
  return false;
 }
 export function sourceURL(value){const [source]=normalizeSources([{title:'原文',url:value}]);if(!source)throw Error('只能读取不含凭据的公开网页');const url=new URL(source.url);if(url.port&&!(url.protocol==='https:'&&url.port==='443'||url.protocol==='http:'&&url.port==='80'))throw Error('不读取非公开标准端口');return url;}
-function requestPage(url,addresses,cancelled){return new Promise((resolve,reject)=>{
+function requestPage(url,addresses,cancelled,maxBytes=2*1024*1024){return new Promise((resolve,reject)=>{
  if(cancelled())return reject(Error('已停止任务'));let done=false,bytes=0,chunks=[];const finish=(error,value)=>{if(done)return;done=true;clearInterval(poll);error?reject(error):resolve(value);};
- const request=(url.protocol==='https:'?https:http).get(url,{headers:{'User-Agent':'Zhouzhi/1.0 public-reference','Accept':'text/html,text/plain,application/pdf','Accept-Encoding':'identity'},lookup:(_host,opts,cb)=>opts?.all?cb(null,addresses):cb(null,addresses[0].address,addresses[0].family)},response=>{
+ const request=(url.protocol==='https:'?https:http).get(url,{agent:false,headers:{'User-Agent':'Zhouzhi/1.0 public-reference','Accept':'text/html,text/plain,application/pdf','Accept-Encoding':'identity'},lookup:(_host,opts,cb)=>opts?.all?cb(null,addresses):cb(null,addresses[0].address,addresses[0].family)},response=>{
   const redirect=response.headers.location;if([301,302,303,307,308].includes(response.statusCode)&&redirect){response.resume();finish(null,{redirect:new URL(redirect,url).href});return;}
   if(response.statusCode!==200||!/^(?:text\/html|text\/plain|application\/xhtml\+xml|application\/pdf)/i.test(response.headers['content-type']||'')||response.headers['content-encoding']&&response.headers['content-encoding']!=='identity'){response.resume();finish(Error('网页正文暂不可读取，请使用其他公开依据'));return;}
   const pdf=/^application\/pdf/i.test(response.headers['content-type']||'');
-  response.on('data',chunk=>{bytes+=chunk.length;if(bytes>2*1024*1024){request.destroy();finish(Error('网页正文过大，请换用简明原文'));}else chunks.push(chunk);});response.on('end',()=>{const buffer=Buffer.concat(chunks);finish(null,pdf?{pdf:buffer}:{html:buffer.toString('utf8')});});response.on('error',()=>finish(Error('网页读取未完成')));
+  response.on('data',chunk=>{bytes+=chunk.length;if(bytes>maxBytes){request.destroy();finish(Error('网页正文过大，请换用简明原文'));}else chunks.push(chunk);});response.on('end',()=>{const buffer=Buffer.concat(chunks);finish(null,pdf?{pdf:buffer}:{html:buffer.toString('utf8')});});response.on('error',()=>finish(Error('网页读取未完成')));
  });
  const poll=setInterval(()=>{if(cancelled()){request.destroy();finish(Error('已停止任务'));}},250);request.setTimeout(20000,()=>{request.destroy();finish(Error('网页读取超时，请换用其他来源'));});request.on('error',()=>finish(Error('网页读取未完成')));
  });}
-export async function readWebSource(value,{cancelled=()=>false,resolver=dns.lookup,request=requestPage}={}){
+export async function readWebSource(value,{cancelled=()=>false,resolver=dns.lookup,request=requestPage,dnsFallback,maxBytes=2*1024*1024,maxPages=200,maxTextCharacters=120000}={}){
+ if(!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>8*1024*1024||!Number.isSafeInteger(maxPages)||maxPages<1||maxPages>300||!Number.isSafeInteger(maxTextCharacters)||maxTextCharacters<1||maxTextCharacters>600000)throw Error('公开资料读取范围无效');
  let url=sourceURL(value);for(let redirects=0;redirects<=3;redirects++){
-  if(cancelled())throw Error('已停止任务');const addresses=await resolver(url.hostname,{all:true,verbatim:true});if(!addresses.length||addresses.some(a=>!publicAddress(a.address)))throw Error('不读取内网、本机或保留地址');
-  const page=await request(url,addresses,cancelled);if(page.redirect){url=sourceURL(page.redirect);continue;}
+  if(cancelled())throw Error('已停止任务');const addresses=await publicLookup(url.hostname,{resolver,publicAddress,cancelled,...(dnsFallback?{fallback:dnsFallback}:{})});
+  const page=await request(url,addresses,cancelled,maxBytes);if(page.redirect){url=sourceURL(page.redirect);continue;}
   if(page.pdf){
-   if(page.pdf.length>2*1024*1024)throw Error('公开PDF过大，请提供更精确的资料');
-   const pdf=await getDocumentProxy(new Uint8Array(page.pdf));try{if(pdf.numPages>200)throw Error('公开PDF页数较多，请提供更精确的资料');const {text:pages}=await extractText(pdf,{mergePages:false}),text=pages.map((p,i)=>'第'+(i+1)+'页\n'+p).join('\n\n');if(!pages.some(p=>p.trim())||text.length>120000)throw Error('公开PDF无可读文字或范围过大，请上传资料后识别真实页面');return{url:url.href,title:url.pathname.split('/').at(-1)||url.hostname,text,textVersion:3,format:'pdf',pageCount:pages.length,publishedAt:'',retrievedAt:new Date().toISOString(),fingerprint:createHash('sha256').update(page.pdf).digest('hex'),note:'此来源只提取PDF文字层，不代表已检查图表或扫描页；需要视觉分析时请上传原资料。'};}finally{if(typeof pdf.destroy==='function')await pdf.destroy();else await pdf.loadingTask?.destroy();}
+   if(page.pdf.length>maxBytes)throw Error('公开PDF过大，请提供更精确的资料');
+   const pdf=await getDocumentProxy(new Uint8Array(page.pdf));try{if(pdf.numPages>maxPages)throw Error('公开PDF页数较多，请提供更精确的资料');const {text:pages}=await extractText(pdf,{mergePages:false}),text=pages.map((p,i)=>'第'+(i+1)+'页\n'+p).join('\n\n');if(!pages.some(p=>p.trim())||text.length>maxTextCharacters)throw Error('公开PDF无可读文字或范围过大，请上传资料后识别真实页面');return{url:url.href,title:url.pathname.split('/').at(-1)||url.hostname,text,textVersion:3,format:'pdf',pageCount:pages.length,publishedAt:'',retrievedAt:new Date().toISOString(),fingerprint:createHash('sha256').update(page.pdf).digest('hex'),note:'此来源只提取PDF文字层，不代表已检查图表或扫描页；需要视觉分析时请上传原资料。'};}finally{if(typeof pdf.destroy==='function')await pdf.destroy();else await pdf.loadingTask?.destroy();}
   }
   const $=load(page.html);$('script,style,noscript,iframe,form,svg,nav,footer').remove();const title=$('title').first().text().trim().slice(0,240),root=$('article,main').first().length?$('article,main').first():$('body');root.find('p,div,li,tr,h1,h2,h3,h4,br').each((_i,n)=>$(n).append('\n'));
   const body=root.text().replace(/[ \t]+/g,' ').replace(/\n\s*\n/g,'\n\n').trim(),headings=$('body h1').toArray().map(n=>$(n).text().replace(/\s+/g,' ').trim()).filter(t=>t&&!body.includes(t)).slice(0,8),text=[...new Set(headings),body].filter(Boolean).join('\n\n'),publishedAt=$('meta[property="article:published_time"],meta[name="date"]').first().attr('content')||$('time[datetime]').first().attr('datetime')||'';
-  if(!text)throw Error('网页没有可读正文');if(text.length>120000)throw Error('网页正文超过单篇范围，请提供更精确的原文页面');
+  if(!text)throw Error('网页没有可读正文');if(text.length>maxTextCharacters)throw Error('网页正文超过单篇范围，请提供更精确的原文页面');
   const documentTitle=title||url.hostname;return{url:url.href,title:documentTitle,text,textVersion:3,publishedAt,retrievedAt:new Date().toISOString(),fingerprint:createHash('sha256').update(JSON.stringify({title:documentTitle,text,publishedAt})).digest('hex')};
  }throw Error('网页重定向过多');
 }

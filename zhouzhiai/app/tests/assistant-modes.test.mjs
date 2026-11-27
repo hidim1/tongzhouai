@@ -1,6 +1,6 @@
 import test,{after} from'node:test';import assert from'node:assert/strict';import fs from'node:fs';import os from'node:os';import path from'node:path';
 const directory=fs.mkdtempSync(path.join(os.tmpdir(),'zhouzhi-mode-test-'));process.env.TONGZHOU_DATA_DIR=directory;
-const{createAssistant}=await import('../server/preview-assistant.mjs');
+const{createAssistant}=await import('./helpers/assistant-artifact-storage.mjs');
 const{chatAnswerPreview,interactionMode}=await import('../server/assistant-modes.mjs');
 const{publicAssistantSession}=await import('../server/assistant-context.mjs');
 after(()=>fs.rmSync(directory,{recursive:true,force:true}));

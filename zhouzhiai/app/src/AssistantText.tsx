@@ -1,4 +1,4 @@
-import React,{useRef,useState} from 'react';
+import React,{memo,useRef,useState} from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {Copy,Check} from 'lucide-react';
@@ -14,7 +14,7 @@ function AssistantTable({children,node}:{children?:React.ReactNode;node?:Paramet
 export function safeChatUrl(value:string){
   try{const u=new URL(value);return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password?u.href:'';}catch{return '';}
 }
-export function AssistantText({text}:{text:string}){
+export const AssistantText=memo(function AssistantText({text}:{text:string}){
   const [copied,setCopied]=useState(false),[copyError,setCopyError]=useState(false),body=useRef<HTMLDivElement>(null);
   async function copy(){
     const value=body.current?.innerText||text;
@@ -29,4 +29,4 @@ export function AssistantText({text}:{text:string}){
     img:({alt})=><span className="zh-image-alt">{alt||'图片'}</span>,
     table:AssistantTable,
   }}>{text}</Markdown></div><button type="button" className="zh-copy" onClick={()=>void copy()} aria-label="复制回答">{copied?<Check size={14}/>:<Copy size={14}/>} {copied?'已复制':'复制'}</button>{copyError&&<small role="status">未能复制，请选择正文后复制。</small>}</>;
-}
+});

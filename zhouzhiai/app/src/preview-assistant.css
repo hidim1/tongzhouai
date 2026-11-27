@@ -30,6 +30,8 @@
   margin: 6px 0 0;
   letter-spacing: 0;
 }
+.zh-heading .mw-ai { display: flex; align-items: center; gap: 6px; font-size: 11px; white-space: nowrap; }
+.zh-heading .mw-ai.ready { color: #3c8b7e; }
 .zh-assistant-page .zh-eyebrow {
   font-size: 9px;
   color: #8ba1ad;
@@ -69,6 +71,12 @@
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
 }
+.zh-message-pane { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.zh-jump-latest { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; padding: 7px 13px; border: 1px solid #d5e5eb; border-radius: 20px; color: #427789; background: #fffffff5; box-shadow: 0 3px 12px #2b546018; font-size: 12px!important; }
+.zh-jump-latest:focus-visible { outline: 2px solid #0797b5; outline-offset: 2px; }
+.zh-sync-status { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 32px 0; padding: 8px 12px; border-radius: 8px; background: #edf4f7; color: #627d89; font-size: 12px; }
+.zh-partial-results { margin: 12px 0 18px; padding: 12px 15px; border: 1px solid #dce8ee; border-radius: 9px; background: #f7fafb; }
+.zh-partial-results > p { margin: 0; color: #66838f; font-size: 12px; }
 .zh-assistant-page .zh-message {
   max-width: 100%;
   margin: 0 0 28px;
@@ -134,6 +142,22 @@
 .zh-waiting > div { gap: 24px; flex-wrap: wrap; }
 .zh-wait-status { font-size: 14px; color: #637d8a; }
 .zh-wait-time { font-size: 12px; color: #91a4af; font-variant-numeric: tabular-nums; }
+.zh-work-progress { margin: 8px 0 14px; font-size: 12px; color: #69828d; }
+.zh-waiting > .zh-work-progress { display: block; }
+.zh-work-current { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; color: #3f7183; font-size: 13px; }
+.zh-work-current > svg { flex: none; color: #139bb6; }
+.zh-work-current > small { margin-left: 8px; color: #8fa3ae; font-size: 11px; font-variant-numeric: tabular-nums; }
+.zh-work-history { margin-top: 9px; }
+.zh-work-history > summary { display: flex; align-items: center; gap: 6px; width: fit-content; cursor: pointer; list-style: none; color: #8096a1; font-size: 11px; }
+.zh-work-history > summary::-webkit-details-marker { display: none; }
+.zh-work-history[open] > summary > svg { transform: rotate(180deg); }
+.zh-work-history > summary > small { font-size: 10px; color: #9babb3; margin-left: 6px; }
+.zh-work-history > ol { list-style: none; margin: 11px 0 0 6px; padding: 0 0 0 14px; border-left: 1px solid #e0eaee; max-height: 230px; overflow: auto; }
+.zh-work-step { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; line-height: 1.7; overflow-wrap: anywhere; }
+.zh-work-step > svg { flex: none; margin-top: 4px; color: #79a89f; }
+.zh-work-step.failed { color: #a58266; }
+.zh-work-step.cancelled { color: #94a1a8; }
+.zh-work-step.running { color: #31879b; }
 .zh-thinking-dots { display: inline-flex; gap: 4px; }
 .zh-thinking-dots i { width: 5px; height: 5px; border-radius: 50%; background: #17a3c5; animation: zh-think-pulse 1.4s ease-in-out infinite; }
 .zh-thinking-dots i:nth-child(2) { animation-delay: .18s; }
@@ -192,6 +216,8 @@
   resize: none;
   font-size: 14px;
   line-height: 1.8;
+  max-height: 190px;
+  overflow-y: auto;
 }
 .zh-assistant-page .zh-composer textarea:focus {
   border: 0;
@@ -262,6 +288,17 @@
 .zh-mode-choice.zh-mode-compact{width:156px;border-radius:20px;padding:3px;flex:none}
 .zh-shell .zh-mode-compact>button{min-height:30px;padding:5px 16px;font-size:12px}
 .zh-mode-toolbar>span{font-size:11px;color:#8297a0}
+/* Keep a useful reading area on short desktop windows, including long drafts. */
+@media (min-width: 761px) and (max-height: 800px) {
+  .zh-assistant-page .zh-topbar { height: 44px; }
+  .zh-assistant-page .zh-heading { padding: 10px 0; }
+  .zh-assistant-page .zh-heading h1 { font-size: 21px; }
+  .zh-assistant-page .zh-chat-header { height: 40px; }
+  .zh-assistant-page .zh-attachmentbar { margin-top: 8px; }
+  .zh-assistant-page .zh-composer { margin-top: 8px; padding: 10px 12px 9px; }
+  .zh-assistant-page .zh-composer textarea { min-height: 44px; max-height: 112px; }
+  .zh-assistant-page .zh-footer { padding-block: 6px; }
+}
 .zh-answer-preview{opacity:.95}
 @media(max-width:760px){.zh-assistant-page .zh-welcome{margin:18px auto}.zh-assistant-page .zh-welcome h2{font-size:23px;margin-bottom:18px}.zh-mode-choice{width:280px}}
 

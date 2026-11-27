@@ -1,3 +1,4 @@
+import {validImageOnlyPage} from './presentation-image-only.mjs';
 export const validColor=c=>/^#[0-9a-f]{6}$/i.test(c||'');
 // Preserve existing paint order: only promote an earlier shape that is an
 // unambiguous text backing, with no partial overlap or later background cover.
@@ -17,13 +18,15 @@ export function normalizePresentationLayers(plan){
  }
  return result;
 }
-export function canvasProblems(plan){
+export function canvasProblems(plan,options={}){
  const issues=[],assetIds=new Set((plan.assets||[]).map(a=>a.id));
  const references=plan.slides.flatMap(s=>s.elements||[]).filter(e=>e.kind==='image').map(e=>e.assetId);
  for(const a of plan.assets||[])if(!references.includes(a.id))issues.push('存在没有使用的配图，禁止多余生图');
  for(const [i,s] of plan.slides.entries()){
   const prefix=`第${i+1}页`;
-  if(!s.title?.trim()||!validColor(s.background)||!Array.isArray(s.elements)||!s.elements.length||s.elements.length>32){issues.push(prefix+'缺少有效构图');continue;}
+  const imageOnly=validImageOnlyPage(plan,s,i+1,options);
+  if(options.imageOnlyPages?.includes(i+1)&&!imageOnly)issues.push(prefix+'本轮要求只放一张获准原图且完整显示');
+  if(!imageOnly&&!s.title?.trim()||!validColor(s.background)||!Array.isArray(s.elements)||!s.elements.length||s.elements.length>32){issues.push(prefix+'缺少有效构图');continue;}
   const ids=new Set();for(const e of s.elements){
    if(!e.id||ids.has(e.id))issues.push(prefix+'元素标识重复');ids.add(e.id);
    if(![e.x,e.y,e.width,e.height].every(Number.isFinite)||e.x<0||e.y<0||e.width<=0||e.height<=0||e.x+e.width>1280||e.y+e.height>720)issues.push(prefix+'元素越出画布');
@@ -34,7 +37,7 @@ export function canvasProblems(plan){
    if(e.kind==='chart'&&(!e.categories?.length||e.categories.length>10||!e.series?.length||e.series.length>3||e.series.some(r=>r.values.length!==e.categories.length||r.values.some(v=>!Number.isFinite(v)))))issues.push(prefix+'图表数据无效');
    if(!['text','table','chart','image','shape'].includes(e.kind))issues.push(prefix+'不支持的元素');
   }
-  if(!s.elements.some(e=>e.kind==='text'&&e.role==='title'&&e.text===s.title))issues.push(prefix+'缺少原生标题');
+  if(!imageOnly&&!s.elements.some(e=>e.kind==='text'&&e.role==='title'&&e.text===s.title))issues.push(prefix+'缺少原生标题');
   const content=s.elements.filter(e=>!(['image','shape'].includes(e.kind)&&e.layer==='background'));
   for(let a=0;a<content.length;a++)for(let b=a+1;b<content.length;b++){
    const p=content[a],q=content[b],x=Math.min(p.x+p.width,q.x+q.width)-Math.max(p.x,q.x),y=Math.min(p.y+p.height,q.y+q.height)-Math.max(p.y,q.y);

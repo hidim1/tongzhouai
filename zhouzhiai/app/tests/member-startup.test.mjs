@@ -35,11 +35,15 @@ test('启动入口在ready前恢复密钥，沿用旧身份并加载公网登录
  const app=new EventEmitter();Object.assign(app,{setName(){},getPath:k=>paths[k],setPath:(k,v)=>paths[k]=v,setAppUserModelId:v=>calls.appId=v,requestSingleInstanceLock:()=>true,whenReady:()=>Promise.resolve(),setAboutPanelOptions(){},quit:()=>calls.quit=true});
  const session=new EventEmitter();Object.assign(session,{setProxy:async value=>calls.proxy=value,setPermissionRequestHandler(){},webRequest:{onBeforeSendHeaders(_filter,callback){calls.headers=callback;},onBeforeRequest(callback){calls.request=callback;}}});
  class Window extends EventEmitter{constructor(){super();const contents=new EventEmitter();Object.assign(contents,{session,setWindowOpenHandler(){},getURL:()=>calls.load.at(-1),isDestroyed:()=>false});this.webContents=contents;}async loadURL(url){calls.load.push(url);}setTitle(){}restore(){}show(){}focus(){}}
- const electron={app,BrowserWindow:Window,Menu:{buildFromTemplate:v=>v,setApplicationMenu(){}},dialog:{showErrorBox:(_title,message)=>calls.errors.push(message)},safeStorage:{isEncryptionAvailable:()=>true,decryptString:bytes=>storage(paths.sessionData).decryptString(bytes),encryptString:value=>storage(paths.sessionData).encryptString(value)},ipcMain:{handle(){}},shell:{}};
+ const electron={app,BrowserWindow:Window,Menu:{buildFromTemplate:v=>v,setApplicationMenu:v=>calls.menu=v},dialog:{showErrorBox:(_title,message)=>calls.errors.push(message)},safeStorage:{isEncryptionAvailable:()=>true,decryptString:bytes=>storage(paths.sessionData).decryptString(bytes),encryptString:value=>storage(paths.sessionData).encryptString(value)},ipcMain:{handle(){}},shell:{}};
  const source=fs.readFileSync(new URL('../member-client/main.cjs',import.meta.url),'utf8');
  vm.runInNewContext(source,{require:name=>name==='electron'?electron:name==='./endpoint.cjs'?{selectEndpoint:async()=>deployment.origins[0]}:name.startsWith('./')?require('../member-client/'+name.slice(2)):require(name),__dirname:client,process:{platform:'win32'},console,URL,Buffer});
  for(let i=0;i<100&&!calls.load.length&&!calls.quit;i++)await new Promise(r=>setTimeout(r,5));
  assert.deepEqual(calls.errors,[]);assert.equal(calls.quit,undefined);assert.deepEqual(calls.load,[deployment.origins[0]+'/member']);assert.equal(paths.sessionData,next);
  assert.equal(installationIdentity(next,storage(next)),identity);assert.equal(hash(path.join(legacy,'Local State')),before);assert.equal(calls.proxy.mode,'direct');assert.equal(calls.appId,'cn.crossflow.zhouzhi.macserver.member');
  const log=fs.readFileSync(path.join(next,'startup.log'),'utf8');assert.ok(!log.includes(identity));assert.match(log,/workspace-loading|ready/);
+ // Explicit labels survive an English Electron/Windows locale; native roles
+ // still provide their standard edit operations and keyboard shortcuts.
+ const edit=calls.menu.find(item=>item.label==='编辑').submenu.filter(item=>item.role);
+ assert.deepEqual(Array.from(edit,item=>[item.role,item.label]),[['undo','撤销'],['redo','重做'],['cut','剪切'],['copy','复制'],['paste','粘贴'],['selectAll','全选']]);
 });

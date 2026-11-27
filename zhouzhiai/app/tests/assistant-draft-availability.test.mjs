@@ -1,0 +1,21 @@
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import os from 'node:os';import {createAssistant} from '../server/preview-assistant.mjs';
+const hasDraft=tools=>tools.definitions.some(t=>t.name==='zhouzhi_read_draft');
+const read=async(tools,id)=>{const out=await tools.execute('zhouzhi_read_draft',{index:0,offset:0,limit:20000},id);assert.equal(out.success,true);return JSON.parse(out.contentItems.find(c=>c.type==='inputText').text).text;};
+const draft=body=>({answer:'文件内容已整理。',files:[{format:'md',title:'合成清单',body,columns:[],rows:[],presentation:null}]});
+async function settle(db){const deadline=Date.now()+5000;while(db.jobs.some(j=>['queued','running'].includes(j.status))&&Date.now()<deadline)await new Promise(r=>setTimeout(r,5));assert.ok(db.jobs.every(j=>!['queued','running'].includes(j.status)));}
+function fixture(t,seed){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zhouzhi-draft-tools-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));const session={id:'s',interactionMode:'work',files:[],messages:[]},db={sessions:[session],jobs:seed?[seed]:[]};let builds=0;
+ const artifact=async(title,format,body,_columns,_rows,_source,_presentation,_images,options)=>{builds++;assert.equal(format,'md');const target=path.join(dir,options.artifactId+'.md');fs.writeFileSync(target,body);options.onContentVerified({format:'md',contentVerified:true,textCharacters:body.length});return{id:options.artifactId,name:title+'.md',path:target,url:'/synthetic/'+options.artifactId};};
+ return{db,session,artifact,builds:()=>builds};}
+test('真实引擎初次分析不提供不存在的草稿读取，独立审阅及返修仍读取各自实际草稿',async t=>{
+ const f=fixture(t);let analyses=0,audits=0;
+ const assistant=createAssistant({db:f.db,save(){},fileContext:()=>[],imageInputs:()=>[],cancelAI:async()=>{},steerAI:async()=>false,artifact:f.artifact,askAI:async(_id,_prompt,_schema,_images,_progress,_effort,options)=>{
+  if(options.privateResult){audits++;assert.equal(hasDraft(options.tools),true);const text=await read(options.tools,'audit-'+audits);assert.match(text,/甲项/);if(audits===1){assert.doesNotMatch(text,/乙项/);return{ready:false,checks:[{id:'request',status:'missing',reason:'缺少乙项，请补齐'}]};}assert.match(text,/乙项/);return{ready:true,checks:[{id:'request',status:'passed',reason:'已独立读取完整新草稿，甲乙两项齐全'}]};}
+  analyses++;assert.equal(hasDraft(options.tools),analyses>1,'只有已存在可读文件草稿的返修分析才提供入口');if(analyses>1)assert.doesNotMatch(await read(options.tools,'repair-read'),/乙项/);return draft(analyses===1?'甲项':'甲项\n乙项');
+ }});
+ await assistant.submit('s',{message:'逐项核对后生成Markdown文件，内容完整写出甲项和乙项。',interactionMode:'work'});await settle(f.db);const job=f.db.jobs[0];assert.equal(job.status,'completed',job.error);assert.equal(analyses,2);assert.equal(audits,2);assert.equal(f.builds(),1);assert.equal(job.files.length,1);assert.equal(fs.readFileSync(job.files[0].path,'utf8'),'甲项\n乙项');assert.equal(job.checkpoint.repairRounds,1);assert.equal(job.checkpoint.toolReceipts.filter(r=>r.tool==='zhouzhi_read_draft'&&!r.failed).length,3);assert.equal(job.checkpoint.toolReceipts.some(r=>r.failed),false);
+});
+test('保存草稿的失败任务恢复仍能完整审阅，不重做分析或重复生成成果',async t=>{
+ const seed={id:'resume-draft',sessionId:'s',type:'general',interactionMode:'work',status:'failed',canResume:true,message:'逐项核对后生成Markdown文件，内容完整写出甲项和乙项。',files:[],fileIds:[],deliveryFormats:['md'],checkpoint:{version:1,stage:'analysis',analysisDraft:draft('甲项\n乙项')}};const f=fixture(t,seed);let audits=0;
+ const assistant=createAssistant({db:f.db,save(){},fileContext:()=>[],imageInputs:()=>[],cancelAI:async()=>{},steerAI:async()=>false,artifact:f.artifact,askAI:async(_id,_prompt,_schema,_images,_progress,_effort,options)=>{assert.equal(options.privateResult,true,'已有草稿恢复不得先重做分析');audits++;assert.equal(hasDraft(options.tools),true);assert.match(await read(options.tools,'resume-audit'),/甲项\\n乙项/);return{ready:true,checks:[{id:'request',status:'passed',reason:'已读取保存的完整草稿'}]};}});
+ assistant.continue(seed.id);await settle(f.db);assert.equal(seed.status,'completed',seed.error);assert.equal(audits,1);assert.equal(f.db.jobs.length,1);assert.equal(f.builds(),1);assert.equal(fs.readFileSync(seed.files[0].path,'utf8'),'甲项\n乙项');
+});

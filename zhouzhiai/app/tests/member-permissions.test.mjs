@@ -5,10 +5,10 @@ import {once} from 'node:events';
 import {membraneMembers,membraneAllowed,membraneRouteAllowed,memberWorkspacePayload,previewResourceAllowed} from '../server/member-permissions.mjs';
 import {installMemberGateway} from '../server/member-gateway.mjs';
 const member=username=>({id:'member-'+'a'.repeat(32),role:'member',username});
-test('only the eight named members are entitled; admin retains access',()=>{
- assert.deepEqual(membraneMembers,['zhouzhi01','zhouzhi02','zhouzhi03','zhouzhi04','zhouzhi05','zhouzhi08','zhouzhi09','zhouzhi10']);
+test('the eight regular budget members and the explicit test account are entitled; admin retains access',()=>{
+ assert.deepEqual(membraneMembers,['zhouzhi01','zhouzhi02','zhouzhi03','zhouzhi04','zhouzhi05','zhouzhi08','zhouzhi09','zhouzhi10','zhouzhics']);
  for(const u of membraneMembers)assert.equal(membraneAllowed(member(u)),true);
- for(const u of ['zhouzhi06','zhouzhi07','zhouzhi11','zhouzhi12','zhouzhics','unknown','ZHOUZHI01'])assert.equal(membraneAllowed(member(u)),false);
+ for(const u of ['zhouzhi06','zhouzhi07','zhouzhi11','zhouzhi12','unknown','ZHOUZHI01'])assert.equal(membraneAllowed(member(u)),false);
  assert.equal(membraneAllowed({role:'admin'}),true);assert.equal(membraneAllowed({username:'zhouzhi01'}),false);
 });
 test('restricted workers hide old membrane data and protect shared job/output URLs without blocking assistant work',()=>{

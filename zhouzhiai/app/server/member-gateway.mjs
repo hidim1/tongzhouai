@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
+import {randomBytes} from 'node:crypto';
 import express from 'express';
 import {MemberRegistry} from './member-registry.mjs';
 import {MemberPool} from './member-pool.mjs';
@@ -23,6 +24,14 @@ export const memberPage=(activate=false,message='',success='')=>`<!doctype html>
 <main class="card"><img src="/member/brand.png" alt="同舟纵横"><h1>舟知</h1><p>${activate?'首次使用，请输入账号与对应激活码完成授权。':'登录你的独立工作区。'}</p><form method="POST" action="/member/${activate?'activate':'login'}"><label for="member-username">企业邮箱或用户名</label><input id="member-username" name="username" autocomplete="off" maxlength="64" placeholder="输入企业邮箱或原用户名" required>${activate?'':`<label for="member-password">密码</label><div class="password-input"><input id="member-password" name="password" type="password" autocomplete="off" maxlength="128" required><button id="show-password" type="button" aria-controls="member-password" aria-pressed="false" aria-label="显示密码">${passwordIcon}</button></div><div class="login-options"><label class="remember"><input id="remember-login" type="checkbox">记住账号密码</label><button type="button" class="password-link" id="open-password">修改密码</button></div>`}
 ${activate?'<label for="activation-code">激活码</label><div class="activation-input"><span aria-hidden="true">ZZ-</span><input id="activation-code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="80" aria-describedby="code-help" placeholder="粘贴激活码或输入字母和数字" required></div><p id="code-help" class="notice">ZZ- 已预填，分隔线自动补齐，无需手动输入；也可以直接粘贴完整激活码。</p>':''}
 <button type="submit">${activate?'激活':'登录'}</button></form><p class="error" role="alert">${html(message)}</p><p class="success" id="password-success" role="status">${html(success)}</p><a href="/member/${activate?'login':'activate'}">${activate?'已经激活，前往登录':'首次使用，激活安装版'}</a></main>${activate?'':passwordDialog}<script src="/member/login.js" defer></script>${activate?'<script src="/member/activation.js" defer></script>':'<script src="/member/password.js" defer></script>'}</html>`;
+export function browserMemberPage(message='',success=''){
+ const page=memberPage(false,message,success)
+  .replace('登录你的独立工作区。','普通账号网页登录，进入你的独立工作区。')
+  .replace('name="username" autocomplete="off"','name="username" autocomplete="username"')
+  .replace('type="password" autocomplete="off"','type="password" autocomplete="current-password"')
+  .replace('<a href="/member/activate">首次使用，激活安装版</a>','<p class="notice">首次激活与修改密码请在舟知安装版操作；现有激活绑定保持不变。</p><a href="/login">管理员登录</a>');
+ return page.replace('<main class="card">','<style>.login-options{display:none}</style><main class="card">');
+}
 export function installMemberGateway(app,{root,data,origin=process.env.TONGZHOU_PUBLIC_ORIGIN,additionalOrigins=process.env.TONGZHOU_ADDITIONAL_ORIGINS||'',registry,pool}={}){
  if(process.env.ZHOUZHI_MEMBER_MODE==='1')return {close(){}};
  const file=process.env.ZHOUZHI_MEMBER_REGISTRY||path.join(data,'private/members.json');
@@ -30,37 +39,54 @@ export function installMemberGateway(app,{root,data,origin=process.env.TONGZHOU_
  pool||=new MemberPool({root,data});
  // The administrator reader shares the gateway registry; it never creates workers.
  pool.registry=registry;
- const cookieName='zhouzhi_member';
+ const cookieName='zhouzhi_member',browserCookieName='zhouzhi_browser';
  const cookie=req=>String(req.get('cookie')||'').split(/;\s*/).find(v=>v.startsWith(cookieName+'='))?.slice(cookieName.length+1);
  const flags=`HttpOnly; SameSite=Strict; Path=/; ${origin?.startsWith('https:')?'Secure; ':''}`;
+ const browserCookie=req=>String(req.get('cookie')||'').split(/;\s*/).find(v=>v.startsWith(browserCookieName+'='))?.slice(browserCookieName.length+1);
  const form=express.urlencoded({extended:false,limit:'2kb'});
  const entryUrls=deploymentOrigins(origin,additionalOrigins);
  app.use(async(req,res,next)=>{
-  const installation=req.get('X-Zhouzhi-Installation'),token=cookie(req),memberPath=req.path.startsWith('/member');
-  if(!installation&&!token&&!memberPath)return next();
-  res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'"});
+  const installation=req.get('X-Zhouzhi-Installation'),token=cookie(req),memberPath=req.path.startsWith('/member'),browserMode=installation===undefined;
+  let browser=browserCookie(req);
+  const page=(activate=false,message='',success='')=>browserMode?browserMemberPage(message,success):memberPage(activate,message,success);
+  const authenticate=()=>browserMode?registry.authenticateBrowser(token,browser):registry.authenticate(token,installation);
+  if(browserMode&&!token&&!memberPath)return next();
+  res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'"});
   const requestOrigin=deploymentRequestOrigin(req,entryUrls);
   if(!origin||!requestOrigin||req.get('origin')&&req.get('origin')!==requestOrigin)return res.status(403).send('请求来源无效');
   if(req.path==='/member/brand.png')return res.sendFile(path.join(root,'public/brand/crossflow-logo.png'));
-  if(!registry)return res.status(503).type('html').send(memberPage(false,'账号服务尚未启用，请联系管理员'));
-  if(!/^[a-f0-9]{64}$/.test(installation||''))return res.status(403).type('html').send(memberPage(false,'请从舟知安装版访问'));
+  if(!registry)return res.status(503).type('html').send(page(false,'账号服务尚未启用，请联系管理员'));
+  // The explicit administrator entry must also work with an expired member cookie.
+  if(browserMode&&req.path==='/login'){
+   if(req.method==='GET')res.append('Set-Cookie',`${cookieName}=; ${flags}Max-Age=0`);
+   return next();
+  }
+  if(!browserMode&&!/^[a-f0-9]{64}$/.test(installation||''))return res.status(403).type('html').send(page(false,'请从舟知安装版访问'));
+  if(browserMode&&req.path==='/member/activate')return res.status(403).type('html').send(page(false,'首次激活请在舟知安装版完成'));
+  if(browserMode&&['/member','/member/login'].includes(req.path)&&req.method==='GET'&&!/^[a-f0-9]{64}$/.test(browser||'')){
+   browser=randomBytes(32).toString('hex');res.append('Set-Cookie',`${browserCookieName}=${browser}; ${flags}Max-Age=43200`);
+  }
+  if(browserMode&&!/^[a-f0-9]{64}$/.test(browser||'')){
+   if(['/member/brand.png','/member/login.js','/member/password.js'].includes(req.path)&&req.method==='GET'){}else return req.path.startsWith('/api/')?res.status(401).json({error:'请先登录舟知'}):res.status(403).type('html').send(page(false,'请先打开普通账号登录页面'));
+  }
   if(req.path==='/member/activation.js'&&req.method==='GET')return res.sendFile(path.join(root,'public/member/activation.js'));
   if(req.path==='/member/login.js'&&req.method==='GET')return res.sendFile(path.join(root,'public/member/login.js'));
   if(req.path==='/member/password.js'&&req.method==='GET')return res.sendFile(path.join(root,'public/member/password.js'));
   if(req.path==='/member/password'&&req.method==='POST'){
+   if(browserMode)return res.status(403).json({error:'请在舟知安装版修改密码'});
    if(req.get('origin')!==requestOrigin||req.get('X-Tongzhou-Client')!=='workspace')return res.status(403).json({error:'请求来源无效'});
    return form(req,res,error=>{if(error)return res.status(400).json({error:'输入格式不正确'});try{registry.changePassword(req.body.username,req.body.password,req.body.newPassword,req.body.confirmPassword,installation,req.ip);res.set('Set-Cookie',`${cookieName}=; ${flags}Max-Age=0`);return res.json({ok:true});}catch(e){return res.status(401).json({error:accountError(e)});}});
   }
   if(['/member','/member/login','/member/activate','/login'].includes(req.path)&&req.method==='GET'){
-   if(registry.authenticate(token,installation))return res.redirect(303,'/');
-   return res.type('html').send(memberPage(req.path==='/member/activate','',req.query.activated==='1'?'激活成功，请使用现有密码登录。':''));
+   if(authenticate())return res.redirect(303,'/');
+   return res.type('html').send(page(req.path==='/member/activate','',req.query.activated==='1'?'激活成功，请使用现有密码登录。':''));
   }
   if(['/member/login','/member/activate'].includes(req.path)&&req.method==='POST'){
    if(req.get('origin')!==requestOrigin)return res.status(403).send('请求来源无效');
-   return form(req,res,error=>{if(error)return res.status(400).type('html').send(memberPage(req.path.endsWith('activate'),'输入格式不正确'));try{if(req.path.endsWith('activate')){registry.activate(req.body.username,req.body.code,installation,req.ip);return res.redirect(303,'/member/login?activated=1');}const session=registry.login(req.body.username,req.body.password,installation,req.ip);res.set('Set-Cookie',`${cookieName}=${session}; ${flags}Max-Age=43200`);return res.redirect(303,'/');}catch(e){return res.status(401).type('html').send(memberPage(req.path.endsWith('activate'),accountError(e)));}});
+   return form(req,res,error=>{if(error)return res.status(400).type('html').send(page(req.path.endsWith('activate'),'输入格式不正确'));try{if(req.path.endsWith('activate')){registry.activate(req.body.username,req.body.code,installation,req.ip);return res.redirect(303,'/member/login?activated=1');}const nextBrowser=browserMode?randomBytes(32).toString('hex'):null;const session=browserMode?registry.loginBrowser(req.body.username,req.body.password,nextBrowser,req.ip):registry.login(req.body.username,req.body.password,installation,req.ip);if(browserMode)res.append('Set-Cookie',`${browserCookieName}=${nextBrowser}; ${flags}Max-Age=43200`);res.append('Set-Cookie',`${cookieName}=${session}; ${flags}Max-Age=43200`);return res.redirect(303,'/');}catch(e){return res.status(401).type('html').send(page(req.path.endsWith('activate'),accountError(e)));}});
   }
   if(['/logout','/member/logout'].includes(req.path)&&req.method==='POST'){if(req.get('origin')!==requestOrigin)return res.status(403).send('请求来源无效');registry.logout(token);res.set('Set-Cookie',`${cookieName}=; ${flags}Max-Age=0`);return res.redirect(303,'/member/login');}
-  const user=registry.authenticate(token,installation);
+  const user=authenticate();
   if(!user)return req.path.startsWith('/api/')?res.status(401).json({error:'请先登录舟知'}):res.redirect(303,'/member/login');
   // Fail closed. Member traffic never falls through into the legacy/admin workspace.
   if(req.path.startsWith('/api/')&&!memberRouteAllowed(req,user))return res.status(403).json({error:'当前账号无权执行此操作'});

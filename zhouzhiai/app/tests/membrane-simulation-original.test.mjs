@@ -1,0 +1,7 @@
+import test from'node:test';import assert from'node:assert/strict';import fs from'node:fs';import ExcelJS from'exceljs';
+import{fillStepOneTemplate}from'../server/membrane-step-one-template.mjs';import{analyzeStepOneFile}from'../server/membrane-step-one-files.mjs';import{flowFormulaValue}from'../server/membrane-flow-formula.mjs';
+test('合并表头下的分组模拟按真实数据行回填；手填项及百分比往返，明确的物料平衡正常联动',async()=>{
+ const d=JSON.parse(fs.readFileSync(new URL('./fixtures/membrane-project-equipment.json',import.meta.url))),r=d.processRoutes.nodes[0].review.values;Object.assign(r,{simFeed0:'120',simArea0:'800',simFlux0:'30',simArea1:'400',simDiscounted1:'15',simWater1:'0',simRatio0:'2',simInstant0:'35',fluxDiscount:'95',waterDiscount:'100'});
+ const f=(await fillStepOneTemplate(fs.readFileSync(new URL('../server/templates/membrane-step-one/scale.xlsx',import.meta.url)),d,'scale',{originalSheetsOnly:true})).bytes,w=new ExcelJS.Workbook();await w.xlsx.load(f);const s=w.worksheets[0];for(const[at,n]of Object.entries({R34:120,S34:800,T34:30,U34:24,V34:96,R35:96,U35:6,V35:90,W34:2,X34:35,Z31:.95,Z33:1}))assert.equal(flowFormulaValue(s,at),n,at);
+ const a=await analyzeStepOneFile(f,'scale'),value=k=>a.records.find(r=>r.scope==='review'&&r.key===k)?.value;assert.equal(value('simArea0'),'800');assert.equal(value('simArea1'),'400');assert.equal(value('fluxDiscount'),'95');assert.equal(value('waterDiscount'),'100');assert.equal(value('simDiscounted1'),'15');assert.equal(flowFormulaValue(s,'R36'),null);
+});

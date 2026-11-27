@@ -5,6 +5,13 @@ import {deliveryPolicy} from '../server/preview-delivery.mjs';
 
 const word={id:'word-v1',name:'采购通知.docx'}, excel={id:'excel-v1',name:'预算.xlsx'};
 
+test('新建核价表的可更新公式是成果属性，不授权修改任一原件',()=>{
+ const attachments=[excel,{id:'price',name:'价目.xlsx'}];
+ for(const message of ['完整读取两份附件，给我一份可下载的Excel核价表。逐行金额用可更新的公式。保留两个原件。','根据附件制作Excel，公式可自动更新，保留原件','给我Excel文件，使用可自动更新的公式，不要重新制作原件']){const c=taskContract(message,[],{attachments});assert.equal(c.mode,'create',message);assert.equal(c.editOnly,false,message);assert.equal(c.sourceSelectionRequired,false,message);assert.deepEqual(c.formats,['xlsx']);}
+ const edit=taskContract('更新预算.xlsx的B2公式，可自动更新的公式保留，其他原件不动',[],{attachments});assert.equal(edit.mode,'edit');assert.equal(edit.editOnly,true);assert.deepEqual(edit.sourceFileIds,[excel.id]);
+ assert.equal(taskContract('请把附件里的公式更新为数量乘单价',[],{attachments:[excel]}).mode,'edit');
+});
+
 test('原Word、Excel、Markdown编辑形成有范围的任务说明，允许另存但不偷重建',()=>{
   for(const [message,format,file] of [
     ['帮我修改这份Word第二章，保留原有样式。','docx',word],

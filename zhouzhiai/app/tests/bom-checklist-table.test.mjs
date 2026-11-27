@@ -1,0 +1,2 @@
+import test from'node:test';import assert from'node:assert/strict';import{checklistSections}from'../src/bom-checklist-table.mjs';
+test('按成本表原模块和条目顺序分组，后补清洗过滤器归回清洗模块，不漏项、不复制',()=>{const rows=[{id:'1',section:'进料模块'},{id:'2',section:'清洗模块'},{id:'3',section:'其他及备品备件'},{id:'4',section:'清洗模块'}],before=JSON.stringify(rows),groups=checklistSections(rows);assert.deepEqual(groups.map(g=>g.name),['进料模块','清洗模块','其他及备品备件']);assert.deepEqual(groups[1].rows.map(r=>r.id),['2','4']);assert.equal(groups.flatMap(g=>g.rows).length,4);assert.equal(JSON.stringify(rows),before);});

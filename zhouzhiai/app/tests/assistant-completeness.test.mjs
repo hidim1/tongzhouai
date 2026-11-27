@@ -46,7 +46,7 @@ test('有公开资料但没有正文证据不能伪装研究完成；明确限�
  const j={id:'web',message:'评价企业优势',files:[],searchReferences:[{url:'https://example.com/'}],checkpoint:{analysisDraft:{answer:'行业第一'},repairRounds:6}};taskPlan(j);
  await assert.rejects(runTaskLoop({job:j,tools:{definitions:[]},save(){},cancelled:()=>false,analyze:async()=>({answer:'行业第一'}),askAI:async()=>verdict()}),/未完成要求/);
  assert.match(j.checkpoint.audit.verdict.checks[0].reason,/真实证据/);
- const limited={id:'limited',message:'评价企业优势',files:[],searchReferences:[{url:'https://example.com/'}]};taskPlan(limited);const answer=await runTaskLoop({job:limited,tools:{definitions:[]},save(){},cancelled:()=>false,analyze:async()=>({answer:'资料不足，不能确认排名。'}),askAI:async()=>verdict('limited')});assert.match(answer.answer,/不能确认/);
+ const limited={id:'limited',message:'评价企业优势',files:[],searchReferences:[{url:'https://example.com/'}]};taskPlan(limited);const answer=await runTaskLoop({job:limited,tools:{definitions:[]},save(){},cancelled:()=>false,analyze:async()=>({answer:'资料不足，不能确认排名。'}),askAI:async(_id,_prompt,schema)=>schema.properties.disclosures?{disclosures:[{id:'request',disclosed:true,quote:'资料不足，不能确认排名。'}]}:verdict('limited')});assert.match(answer.answer,/不能确认/);
 });
 test('新文档用途自动匹配、指定深色优先，原件修改不使用新主题',async t=>{
  assert.equal(officeDesign('费用分析').purpose,'analytical');assert.equal(officeDesign('资料通知').purpose,'formal');assert.equal(officeDesign('下周计划').purpose,'plan');assert.throws(()=>officeDesign('通知','',{purpose:'formal',accent:'#FFFFFF',density:'compact',rationale:'用户要求'}),/对比不足/);

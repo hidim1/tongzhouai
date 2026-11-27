@@ -1,0 +1,294 @@
+{
+  "revision": "known-rules-20261116-v1",
+  "file": "5.规模计算书.xlsx",
+  "sha256": "854705dbe826edd8fe1c2e1a04083ac196b2f12e50907f80a10d33b468844bb5",
+  "pi": 3.14,
+  "sizes": [
+    {
+      "size": "DN10",
+      "outerDiameter": 17.2,
+      "wall": 3,
+      "innerDiameter": 11.2,
+      "sourceRef": "规模计算表!J72",
+      "formula": "J71/3600*10^6/(3.14/4*(17.2-3*2)^2)"
+    },
+    {
+      "size": "DN15",
+      "outerDiameter": 19,
+      "wall": 3,
+      "innerDiameter": 13,
+      "sourceRef": "规模计算表!J73",
+      "formula": "J71/3600*10^6/(3.14/4*(19-3*2)^2)"
+    },
+    {
+      "size": "DN20",
+      "outerDiameter": 25,
+      "wall": 3,
+      "innerDiameter": 19,
+      "sourceRef": "规模计算表!J74",
+      "formula": "J71/3600*10^6/(3.14/4*(25-3*2)^2)"
+    },
+    {
+      "size": "DN25",
+      "outerDiameter": 32,
+      "wall": 3,
+      "innerDiameter": 26,
+      "sourceRef": "规模计算表!J75",
+      "formula": "J71/3600*10^6/(3.14/4*(32-3*2)^2)"
+    },
+    {
+      "size": "DN32",
+      "outerDiameter": 38,
+      "wall": 3,
+      "innerDiameter": 32,
+      "sourceRef": "规模计算表!J76",
+      "formula": "J71/3600*10^6/(3.14/4*(38-3*2)^2)"
+    },
+    {
+      "size": "DN40",
+      "outerDiameter": 48.3,
+      "wall": 3,
+      "innerDiameter": 42.3,
+      "sourceRef": "规模计算表!J77",
+      "formula": "J71/3600*10^6/(3.14/4*(48.3-3*2)^2)"
+    },
+    {
+      "size": "DN50",
+      "outerDiameter": 60.3,
+      "wall": 3,
+      "innerDiameter": 54.3,
+      "sourceRef": "规模计算表!J78",
+      "formula": "J71/3600*10^6/(3.14/4*(60.3-3*2)^2)"
+    },
+    {
+      "size": "DN65",
+      "outerDiameter": 76.2,
+      "wall": 3,
+      "innerDiameter": 70.2,
+      "sourceRef": "规模计算表!J79",
+      "formula": "J71/3600*10^6/(3.14/4*(76.2-3*2)^2)"
+    },
+    {
+      "size": "DN80",
+      "outerDiameter": 88.9,
+      "wall": 4,
+      "innerDiameter": 80.9,
+      "sourceRef": "规模计算表!J80",
+      "formula": "J71/3600*10^6/(3.14/4*(88.9-4*2)^2)"
+    },
+    {
+      "size": "DN100",
+      "outerDiameter": 108,
+      "wall": 4,
+      "innerDiameter": 100,
+      "sourceRef": "规模计算表!J81",
+      "formula": "J71/3600*10^6/(3.14/4*(108-4*2)^2)"
+    },
+    {
+      "size": "DN125",
+      "outerDiameter": 133,
+      "wall": 4,
+      "innerDiameter": 125,
+      "sourceRef": "规模计算表!J82",
+      "formula": "J71/3600*10^6/(3.14/4*(133-4*2)^2)"
+    },
+    {
+      "size": "DN150",
+      "outerDiameter": 159,
+      "wall": 4,
+      "innerDiameter": 151,
+      "sourceRef": "规模计算表!J83",
+      "formula": "J71/3600*10^6/(3.14/4*(159-4*2)^2)"
+    },
+    {
+      "size": "DN200",
+      "outerDiameter": 219,
+      "wall": 4,
+      "innerDiameter": 211,
+      "sourceRef": "规模计算表!J84",
+      "formula": "J71/3600*10^6/(3.14/4*(219-4*2)^2)"
+    },
+    {
+      "size": "DN250",
+      "outerDiameter": 273,
+      "wall": 4,
+      "innerDiameter": 265,
+      "sourceRef": "规模计算表!J85",
+      "formula": "J71/3600*10^6/(3.14/4*(273-4*2)^2)"
+    },
+    {
+      "size": "DN300",
+      "outerDiameter": 325,
+      "wall": 4,
+      "innerDiameter": 317,
+      "sourceRef": "规模计算表!J86",
+      "formula": "J71/3600*10^6/(3.14/4*(325-4*2)^2)"
+    },
+    {
+      "size": "DN350",
+      "outerDiameter": 356,
+      "wall": 4,
+      "innerDiameter": 348,
+      "sourceRef": "规模计算表!J87",
+      "formula": "J71/3600*10^6/(3.14/4*(356-4*2)^2)"
+    },
+    {
+      "size": "DN400",
+      "outerDiameter": 426,
+      "wall": 4,
+      "innerDiameter": 418,
+      "sourceRef": "规模计算表!J88",
+      "formula": "J71/3600*10^6/(3.14/4*(426-4*2)^2)"
+    },
+    {
+      "size": "DN450",
+      "outerDiameter": 457,
+      "wall": 4,
+      "innerDiameter": 449,
+      "sourceRef": "规模计算表!J89",
+      "formula": "J71/3600*10^6/(3.14/4*(457-4*2)^2)"
+    }
+  ],
+  "columns": [
+    {
+      "column": "J",
+      "label": "输料流量",
+      "limit": 3,
+      "sourceRef": "规模计算表!J70"
+    },
+    {
+      "column": "K",
+      "label": "透析流量",
+      "limit": 1.5,
+      "sourceRef": "规模计算表!K70"
+    },
+    {
+      "column": "L",
+      "label": "循环1流量",
+      "limit": 4,
+      "sourceRef": "规模计算表!L70"
+    },
+    {
+      "column": "M",
+      "label": "循环2流量",
+      "limit": 4,
+      "sourceRef": "规模计算表!M70"
+    },
+    {
+      "column": "N",
+      "label": "洗滤水流量",
+      "limit": 3,
+      "sourceRef": "规模计算表!N70"
+    },
+    {
+      "column": "O",
+      "label": "浓缩流量",
+      "limit": 3,
+      "sourceRef": "规模计算表!O70"
+    },
+    {
+      "column": "P",
+      "label": "进水",
+      "limit": 4,
+      "sourceRef": "规模计算表!P70"
+    },
+    {
+      "column": "Q",
+      "label": "透析",
+      "limit": 4,
+      "sourceRef": "规模计算表!Q70"
+    },
+    {
+      "column": "R",
+      "label": "浓缩",
+      "limit": 4,
+      "sourceRef": "规模计算表!R70"
+    }
+  ],
+  "electrical": {
+    "source": "压力驱动膜装置工艺研发准则V2.0 PDF40–41 / 正文35–36页",
+    "sha256": "a324b6e9212f676fc0cb8aeb21bc3a2a18981dc946255932f4aeeb146898bed9",
+    "rules": [
+      {
+        "id": "motor-power",
+        "name": "动力电缆",
+        "model": "YJV",
+        "spec": "截面按电机功率待选",
+        "per": 1,
+        "unit": "根/台",
+        "from": "动力柜",
+        "to": "现场泵"
+      },
+      {
+        "id": "vfd-control",
+        "name": "变频回路控制电缆",
+        "model": "RVVP",
+        "spec": "4×0.75 mm²",
+        "per": 2,
+        "unit": "根/台",
+        "from": "动力柜",
+        "to": "控制柜"
+      },
+      {
+        "id": "direct-control",
+        "name": "直启回路控制电缆",
+        "model": "RVVP",
+        "spec": "4×0.75 mm²",
+        "per": 1,
+        "unit": "根/台",
+        "from": "动力柜",
+        "to": "控制柜"
+      },
+      {
+        "id": "valve-control",
+        "name": "单阀控制电缆",
+        "model": "RVVP",
+        "spec": "2×0.75 mm²",
+        "per": 1,
+        "unit": "根/个",
+        "from": "阀岛柜",
+        "to": "阀门"
+      },
+      {
+        "id": "sensor-24",
+        "name": "24V传感器控制电缆",
+        "model": "RVVP",
+        "spec": "4×0.75 mm²",
+        "per": 1,
+        "unit": "根/个",
+        "from": "控制柜",
+        "to": "现场"
+      },
+      {
+        "id": "sensor-220",
+        "name": "220V传感器控制电缆",
+        "model": "RVVP",
+        "spec": "2×0.75 mm²",
+        "per": 2,
+        "unit": "根/个",
+        "from": "控制柜",
+        "to": "现场"
+      },
+      {
+        "id": "regulator-220",
+        "name": "220V调节阀控制电缆",
+        "model": "RVVP",
+        "spec": "2×0.75 mm²",
+        "per": 3,
+        "unit": "根/个",
+        "from": "控制柜",
+        "to": "现场"
+      },
+      {
+        "id": "regulator-380",
+        "name": "380V调节阀控制电缆",
+        "model": "RVVP",
+        "spec": "4×0.75 mm²",
+        "per": 2,
+        "unit": "根/个",
+        "from": "控制柜",
+        "to": "现场"
+      }
+    ]
+  }
+}

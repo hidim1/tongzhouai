@@ -1,6 +1,9 @@
 // Search evidence belongs to the current conversation, not the public job DTO.
+import {publicTaskActivity} from './assistant-activity.mjs';
+import {processingSummary} from './assistant-processing-time.mjs';
 import {isIP} from 'node:net';
 import {matchesOutputSchema} from './preview-result.mjs';
+import {publicError} from './member-policy.mjs';
 
 const string={type:'string'};
 export const sourceSchema={type:'array',maxItems:12,items:{type:'object',additionalProperties:false,required:['title','url','publishedAt','summary'],properties:{title:string,url:string,publishedAt:string,summary:string}}};
@@ -46,7 +49,7 @@ export function assistantResult(text,schema,guard){
   return {output:guard(output),sources:normalizeSources(value.sources??value.references)};
 }
 export function formatError(){return Object.assign(new Error('答复格式未能整理完成，请重试'),{code:'AI_RESULT_FORMAT'});}
-export function publicAssistantJob(job){const {searchReferences:_,checkpoint:_c,priorOutputIds:_p,analysisMode:_a,taskContract:_t,estimateDiagnostics:_e,...publicJob}=job;return publicJob;}
+export function publicAssistantJob(job){const {searchReferences:_,checkpoint:_c,priorOutputIds:_p,attachmentIdsAtSubmission:_submitted,analysisMode:_a,taskContract:_t,estimateDiagnostics:_e,...publicJob}=job;return {...publicJob,...(job.error?{error:publicError(job.error)}:{}),...(job.type==='general'?{activity:publicTaskActivity(job),...processingSummary(job)}:{})};}
 export function conversationReferences(jobs,sessionId){
   return jobs.filter(job=>job.sessionId===sessionId&&job.status==='completed'&&job.searchReferences?.length).slice(-3).map(job=>({task:job.message,references:normalizeSources(job.searchReferences)}));
 }
