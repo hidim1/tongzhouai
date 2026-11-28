@@ -214,8 +214,8 @@ async function askAIAttempt(attempt,id, text, schema, images=[], progress=()=>{}
   let timer,lastText='',turnEnded=false;const guidance=[];
   const parse=text=>{
     lastText=text;
-    if(completeOnFinal)return parseAIResult(text,schema,{completeOnFinal,privateResult});
     onResultText(redact(String(text)).slice(0,120000));
+    if(completeOnFinal)return parseAIResult(text,schema,{completeOnFinal,privateResult});
     try{return parseAIResult(text,schema,{privateResult});}catch(error){if(error.message.includes('内部信息'))throw error;throw aiFailure('AI_RESULT_FORMAT','AI未返回有效结构化结果，请重试');}
   };
   const result = new Promise((resolve,reject) => {

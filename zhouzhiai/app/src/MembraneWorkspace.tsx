@@ -6,6 +6,7 @@ import {canCompileTechnicalDraft} from '../shared/membrane-technical-eligibility
 import {MembraneStepOne} from './MembraneStepOne';
 import {ProjectHistory} from './ProjectHistory';
 import {BomAudit} from './BomAudit';
+import {MembraneAgentStatus} from './MembraneAgentStatus';
 import './membrane-workflow.css';
 export function MembraneWorkspace({project,boot,state,busy,perform,onUpload,onCreate}:any){
  const direction=project.directions?.find((d:any)=>d.id===project.activeDirectionId);
@@ -30,6 +31,7 @@ export function MembraneWorkspace({project,boot,state,busy,perform,onUpload,onCr
  return <div className="mw-workspace">
   <div className="mw-heading"><div><span className="zh-eyebrow">MEMBRANE PROJECT</span><h1>{project.name}</h1></div><div className="zh-actions"><button className="zh-secondary" disabled={busy} onClick={onCreate}><Plus size={16}/>新建项目</button><span className={'mw-ai '+(ready?'ready':'')}><Sparkles size={15}/>{ready?'AI 已连接':configured?'AI 已配置':'AI 待就绪'}</span></div></div>
   <div className="mw-process" aria-label="方案工作流程">{['规模与配置','核对部件与数量','输出成果'].map((name,i)=><div key={name}><span>{i+1}</span>{name}{i<2&&<ChevronRight size={15}/>}</div>)}</div>
+  <MembraneAgentStatus key={project.id} jobs={jobs}/>
   <MembraneStepOne onSourceReadyChange={setSourceReadyNodes} onRevisionChange={setSourceRevision} onDocumentNodeChange={setDocumentNodeId} onBusyChange={setSourceBusy} projectFiles={projectFiles} onProjectFilesChanged={refreshProjectFiles} key={project.id} project={project} busy={busy} running={running} perform={perform} onEditingChange={setEditingDirection}/>
   <section className="mw-section mw-check-step" aria-label="核对部件与数量"><div className="mw-section-title"><span className="mw-number">2</span><div><h2>核对部件与数量</h2><p>沿用步骤一资料，展示部件清单与数量。</p></div></div>
   {fileError&&<p className="zh-inline-error" role="alert">资料关联未读取：{fileError} <button className="zh-secondary" onClick={()=>void refreshProjectFiles().catch(()=>{})}>重新读取资料</button></p>}

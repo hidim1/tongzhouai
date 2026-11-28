@@ -26,7 +26,7 @@ export async function recoverEstimate({id,parameters,refs,context,fileIds=contex
     const prompt=repairing?repairPrompt(parameters,refs,context,draft,validation):estimatePrompt(parameters,refs,context);
     let candidate='';
     try{
-      const plan=await askAI(id,prompt,estimateSchema,images,()=>{},'low',{allowCostAssumptions:true,allowWebSearch:false,cleanupOnFailure:true,onResultText:text=>{candidate=text;}});
+      const plan=await askAI(id,prompt,estimateSchema,images,()=>{},'low',{agentValidate:candidate=>evaluateEstimate(candidate,refs,parameters,fileIds),allowCostAssumptions:true,allowWebSearch:false,cleanupOnFailure:true,onResultText:text=>{candidate=text;}});
       assertActive();
       try{return evaluateEstimate(plan,refs,parameters,fileIds);}
       catch(error){throw Object.assign(new Error(error.message),{code:'AI_ESTIMATE_INVALID',draft:JSON.stringify(plan).slice(0,120000)});}

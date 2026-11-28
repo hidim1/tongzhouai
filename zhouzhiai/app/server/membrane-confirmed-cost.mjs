@@ -33,7 +33,7 @@ export async function planConfirmedCost({id,version,askAI,onReceipt=()=>{},cance
   };
   try{
    const instructions=repairFormat?prompt+' 上次回复格式无效。本次重新读取上述两份资料，最终仅返回一个包含 rowIds 字符串数组和 issues 字符串数组的 JSON 对象。':prompt;
-   const result=await askAI(id,instructions,schema,[],()=>{},'low',{tools:{definitions,execute},allowWebSearch:false,timeoutMs,cleanupOnFailure:true});
+   const result=await askAI(id,instructions,schema,[],()=>{},'low',{agentValidate:candidate=>{if(JSON.stringify(candidate.rowIds)!==JSON.stringify(rows.map(r=>r.id)))throw Error('回填映射必须完整保留已确认清单的条目及顺序，不新增、不漏行。');},tools:{definitions,execute},allowWebSearch:false,timeoutMs,cleanupOnFailure:true});
    if(seen.size!==definitions.length)throw Error('舟知AI未实际读取确认清单与成本表结构，未回填文件');
    return result;
   }finally{open=false;}

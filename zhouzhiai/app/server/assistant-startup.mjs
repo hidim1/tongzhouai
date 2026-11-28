@@ -47,6 +47,14 @@ export function recoverInterruptedTasks(db) {
     job.phase = '任务已中断';
     job.error = '服务重启，已保留处理结果，请继续处理';
     job.needsInput = false;
+    if (job.checkpoint?.membraneAgent) {
+      job.errorCode = 'MEMBRANE_INTERRUPTED';
+      job.error = '服务重启导致预算任务中断，已保留执行记录，请从对应步骤重新发起。';
+      for (const run of job.checkpoint.membraneAgent.runs || []) if (run.status === 'running') {
+        run.status = 'interrupted';
+        run.error = {code:job.errorCode, message:job.error};
+      }
+    }
     if (job.type === 'general' && job.checkpoint) {
       job.canResume = true;
       job.checkpoint.recovery = {kind: 'recoverable', canResume: true, code: 'SERVICE_RESTARTED'};

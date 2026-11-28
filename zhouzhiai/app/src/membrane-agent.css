@@ -1,0 +1,13 @@
+.mw-agent { margin: 18px 0; padding: 18px 20px; border: 1px solid #dce5ee; border-radius: 14px; background: #f8fafc; }
+.mw-agent-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.mw-agent-heading > span, .mw-agent small { color: #526273; font-size: 12px; }
+.mw-agent-heading .zh-link { margin-left: auto; }
+.mw-agent-job { margin-top: 12px; padding: 12px; border: 1px solid #dce5ee; border-radius: 10px; background: #fff; }
+.mw-agent-job.is-failed { border-color: #edb9b6; }
+.mw-agent-job p { margin: 8px 0; font-size: 13px; overflow-wrap: anywhere; }
+.mw-agent-job details { margin-top: 8px; font-size: 12px; color: #526273; }
+.mw-agent-job summary { cursor: pointer; }
+.mw-agent-job ol { padding-left: 20px; }
+.mw-agent-job li { padding: 3px 0; overflow-wrap: anywhere; }
+.mw-agent-job time { font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) { .mw-agent { padding: 12px; } }
