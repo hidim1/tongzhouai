@@ -1,10 +1,14 @@
+import {suctionDuty} from './membrane-suction-duty.mjs';
+import {sharedFeedCleaningEvidence} from '../shared/membrane-case-workflow.mjs';
 import {pumpPortForLink} from '../shared/membrane-pump-ports.mjs';
 import {evaluateGuidelineSelection} from '../shared/membrane-guideline-selection.mjs';
 import {pumpManual as manual,identifyPump,pumpCandidates,interpolatePump} from './membrane-pump-evidence.mjs';
-import {knownPipeDesign} from '../shared/membrane-known-rules.mjs';
+import {knownPipeDesign,cipFlowsAgree} from '../shared/membrane-known-rules.mjs';
 import {classifyEngineeringGaps} from './membrane-flow-gaps.mjs';
 import {cipSourceKeys,engineeringFields,normalizeEngineeringInputs} from '../shared/membrane-flow-engineering.mjs';
 import {coilModelSelection} from '../shared/membrane-coil-selection.mjs';
+import {currentCipBalance,matchingCip} from './membrane-common-duty.mjs';
+import {verifiedDuty,scopedDutyResult} from './membrane-exclusive-duty.mjs';
 import {pipeDutyReview,pipeLinks,boundaryDirectionConflict} from '../shared/membrane-piping.mjs';
 import {pumpNpshReference} from './membrane-pump-npsh.mjs';
 import {evaluateCoilSelection,feedSelectionDemand,selectionEngineeringKeys} from '../shared/membrane-selection-engine.mjs';
@@ -18,13 +22,23 @@ export function auditEngineering(e,raw={}){
  const assess=(id,area,label,value,ok,reason,sources=[])=>row(id,area,label,value,value===null?'pending':ok?'pass':'fail',reason,sources);
  for(const key of new Set([...cipSourceKeys,...selectionEngineeringKeys])){const declared=f(e,key);if(!declared)continue;const value=normalizeEngineeringInputs({[key]:String(declared.value)})[key];inputSources[key]={source:declared.source,document:e.primary,factId:declared.id};const same=engineeringFields.find(f=>f.key===key)?.type==='number'?numeric(inputs[key])===numeric(value):inputs[key]===value;if(inputs[key]!==undefined&&!same)row('source-conflict-'+key,'输入核对',key+'两处工况依据',null,'fail','步骤一模块与本轮核对栏不同；需统一依据，不以较小工况放行。');else if(inputs[key]===undefined)inputs[key]=value;}
  const selectionValues=Object.fromEntries(e.facts.filter(f=>f.document===e.primary&&f.usable&&f.key!=='pipeDetails').map(f=>[f.key,f.value])),selectionInputs={...selectionValues,...e.projectEquipment?.selectionInputs,pipeDetails:e.projectEquipment?.piping?.inputs,...Object.fromEntries(selectionEngineeringKeys.filter(k=>inputs[k]!==undefined).map(k=>[k,inputs[k]]))};
- const selectionReview=evaluateCoilSelection(selectionValues,selectionInputs,{}, {caseLinks:e.projectEquipment?.savedReviewInputs?.caseLinks});
+ const selectionReview=evaluateCoilSelection(selectionValues,selectionInputs,{}, {caseLinks:e.projectEquipment?.savedReviewInputs?.caseLinks,standardName:e.projectContext?.standardName||e.projectEquipment?.savedReviewInputs?.standardName});
  const guidelineSelection=evaluateGuidelineSelection(e.projectEquipment?.moduleType||'卷式纳滤',selectionValues,selectionInputs);
  for(const conflict of guidelineSelection.hardConflicts)row('guideline-'+conflict.id,'准则选型',conflict.label,conflict.value,'fail',conflict.reason,[conflict.source]);
  for(const conflict of selectionReview.hardConflicts)row('selection-'+conflict.id,'选型规则',conflict.label,conflict.value,'fail',conflict.reason,[conflict.source]);
  // Prior valid workbooks may contain an older cached duty result. Recheck their raw
  // declared inputs against today's canonical link, without altering the original ledger.
- for(const pipe of e.projectEquipment?.piping?.pipes||[]){if(!pipe.graphPresent||!['productionFlow','productionClass','cipFlow','cipClass'].some(k=>pipe[k]))continue;const duty=pipeDutyReview(pipe,pipe.wall||null,pipeLinks.find(l=>l.key===pipe.link)||false);for(const [mode,label]of [['production','生产'],['cip','CIP']]){const r=duty[mode];row('pipe-duty-'+pipe.id+'-'+mode,'管路选型',pipe.id+' '+label+'工况流速',r.velocity,['over-limit','class-mismatch'].includes(r.status)?'fail':r.status==='pending'?'pending':'reference',r.reason+'；流量 '+(r.flow??'待确认')+'m³/h；所选尺寸内径 '+(r.innerDiameter??'待确认')+'mm；原表上限 '+(r.limit??'待确认')+'m/s；类别适用性仍须工程确认。',r.sources);checks.at(-1).pipeDuty={pipeId:pipe.id,mode,...r};}}
+ for(const id of e.projectEquipment?.piping?.cipHeaderConflicts||[])row('cip-header-conflict-'+id,'管路选型',id+' 清洗总管',null,'fail','管段明填清洗流量或类别与本项目闭合通路冲突。保留原输入，请核对后重新生成。');
+ const balance=currentCipBalance(e.projectEquipment,selectionValues,inputs,checks);
+ for(const pipe of e.projectEquipment?.piping?.pipes||[]){if(!pipe.graphPresent||!pipe.dutyReview?.cip?.fromCircuit&&!['productionFlow','productionClass','cipFlow','cipClass'].some(k=>pipe[k]))continue;const duty=pipeDutyReview(pipe,pipe.wall||null,pipeLinks.find(l=>l.key===pipe.link)||false);
+  const scope=verifiedDuty(pipe,e.projectEquipment,selectionValues);
+  if(scope)duty[scope.mode]=scopedDutyResult(duty[scope.mode],scope);
+  if(pipe.dutyReview?.cip?.fromCircuit){
+   const current=matchingCip(pipe,balance);
+   if(current&&!scope)duty.cip=current;
+   else row('cip-circuit-'+pipe.id,'管路选型',pipe.id+' 共用清洗工况',null,'fail','清洗条件与规模表中的管段核算不一致，请核实并重新生成。');
+  }
+  for(const [mode,label]of [['production','生产'],['cip','CIP']]){const r=duty[mode];row('pipe-duty-'+pipe.id+'-'+mode,'管路选型',pipe.id+' '+label+'工况流速',r.velocity,['over-limit','class-mismatch'].includes(r.status)?'fail':r.status==='pending'?'pending':'reference',r.inactiveByDesign?r.reason:r.reason+'；流量 '+(r.flow??'待确认')+'m³/h；所选尺寸内径 '+(r.innerDiameter??'待确认')+'mm；原表上限 '+(r.limit??'待确认')+'m/s；类别适用性仍须工程确认。',r.sources);checks.at(-1).pipeDuty={pipeId:pipe.id,mode,...r};}}
  // Recheck the declared direction even in files generated before the interface check.
  for(const item of e.projectEquipment?.piping?.interfaces||[]){
   const conflict=boundaryDirectionConflict(item);
@@ -57,15 +71,22 @@ export function auditEngineering(e,raw={}){
  if(qs!==null&&qp!==null&&qs<=qp)row('cip-impossible','清洗水力','清洗流量关系',null,'fail','清洗透析量不小于供液量，物料平衡不能闭合。');
  if(providedQp!==null&&flux!==null&&totalArea!==null){
   const calculated=flux*totalArea/1000,difference=Math.abs(providedQp-calculated);
-  // Compensate representation error only; the stated 0.1m³/h allowance stays fixed.
-  const roundoff=Number.EPSILON*Math.max(1,Math.abs(providedQp),Math.abs(calculated))*4;
-  assess('cip-flow-consistency','清洗水力','实测透析量与纯水通量折算差值',difference,difference<=.1+roundoff,'两项独立填写的数据应一致，允许显示精度差0.1m³/h。');
+  assess('cip-flow-consistency','清洗水力','实测透析量与纯水通量折算差值',difference,cipFlowsAgree(providedQp,calculated),'两项独立填写的数据应一致，允许显示精度差0.1m³/h。');
  }
  assess('cip-feed-head','清洗水力','清洗供液泵工况扬程',n('cipFeedHead'),n('cipFeedHead')>=30,'准则带内循环卷式膜清洗供液泵参考至少30m；实际路径损失、跨膜压差仍须核对。',['研发准则正文7–8页']);
- if(e.projectEquipment?.profile==='industrial-coil-batch-one-loop'){
-  const chosen=f(e,'pump0Model')?.value||'',identity=identifyPump(chosen,f(e,'pump0Connection')?.value||''),requiredHead=n('cipFeedHead'),head=identity.entry&&qs!==null?interpolatePump(identity.entry.points,qs):null;
-  row('cip-feed-curve','清洗水力','共用进料泵清洗Q-H对照',head,head===null||requiredHead===null?'pending':head>=requiredHead?'pass':'fail','仅将明确填写的同一CIP供液流量与所需扬程对照已选进料泵手册曲线，不借生产运行点。'+(identity.entry?'手册为20℃不含空气清水、'+identity.rpm+'rpm；表内插值，不外推，实际药液/温度/转速与厂家适用性仍待确认。':identity.reason),['研发准则正文5、7–8页','实操案例：共用泵兼顾生产与清洗',manual.source+' '+(identity.sourcePage||manual.page)]);
-  checks.at(-1).pumpDuty={pumpIndex:0,mode:'cip',model:chosen||null,flow:qs,requiredHead,availableHead:head,unit:'m',sourceSHA256:manual.sha256,inputSources,engineeringApproved:false};
+ // A separate drawing limitation (e.g. filter count) must not erase an explicit shared duty.
+ const arrangement=f(e,'C24')?.value,intro=f(e,'labProcess')?.value;
+ const sharedFeed=arrangement!=='需要'&&(intro?arrangement==='不需要'&&sharedFeedCleaningEvidence(intro).confirmed:e.projectEquipment?.profile==='industrial-coil-batch-one-loop');
+ const conflictingDuty=checks.some(c=>['source-conflict-cipFlow','source-conflict-cipFeedHead'].includes(c.id));
+ const ambiguousAllocation=(f(e,'pump0Count')&&p('pump0Count')!==1)||p('pump5Count')>0;
+ const blockedDuty=conflictingDuty||ambiguousAllocation||qs===0||n('cipFeedHead')===0;
+ const cipDuty={mode:'cip',q:qs,head:n('cipFeedHead')};
+ const bothPoints=sharedFeed&&!blockedDuty&&qs>0&&cipDuty.head>0;
+ const feedNote=conflictingDuty?'清洗流量或扬程的两处数据不一致，统一后再核对。':ambiguousAllocation?'请核实共泵配置和每台泵的清洗运行点。':blockedDuty?'清洗流量和扬程须大于零。':bothPoints?'按同一型号分别核对生产和清洗运行点。':'仅筛生产运行点，清洗流量或扬程待确认。';
+ if(sharedFeed){
+  const chosen=f(e,'pump0Model')?.value||'',identity=identifyPump(chosen,f(e,'pump0Connection')?.value||''),requiredHead=n('cipFeedHead'),head=bothPoints&&identity.entry?interpolatePump(identity.entry.points,qs):null;
+  row('cip-feed-curve','清洗水力','共用进料泵清洗Q-H对照',head,head===null||requiredHead===null?'pending':head>=requiredHead?'pass':'fail',feedNote+'仅将明确填写的同一CIP供液流量与所需扬程对照已选进料泵手册曲线，不借生产运行点。'+(identity.entry?'手册为20℃不含空气清水、'+identity.rpm+'rpm；表内插值，不外推，实际药液/温度/转速与厂家适用性仍待确认。':identity.reason),['研发准则正文5、7–8页','实操案例：共用泵兼顾生产与清洗',manual.source+' '+(identity.sourcePage||manual.page)]);
+  checks.at(-1).pumpDuty={pumpIndex:0,mode:'cip',model:chosen||null,flow:blockedDuty?null:qs,requiredHead:blockedDuty?null:requiredHead,availableHead:head,unit:'m',sourceSHA256:manual.sha256,inputSources,engineeringApproved:false};
  }
  assess('cip-loop-head','清洗水力','清洗循环泵工况扬程',n('cipLoopHead'),n('cipLoopHead')>=30,'清洗透析监测工况要求循环泵至少30m；生产选型的5m×壳芯数+5m规则独立保留。',['研发准则正文7–8页','用户答疑：循环泵选型余量+5m']);
  assess('cip-tmp','清洗水力','清洗跨膜压差对厂家上限的余量',calc([n('cipTmpLimit'),n('cipTmp')],(a,b)=>a-b),n('cipTmpLimit')!==null&&n('cipTmpLimit')>0&&n('cipTmp')!==null&&n('cipTmp')>=0&&n('cipTmp')<=n('cipTmpLimit'),'缺厂家允许值或实际跨膜压差时待确认，不把泵扬程简单相加当实际TMP。');
@@ -85,31 +106,45 @@ export function auditEngineering(e,raw={}){
 
  assess('feed-initial2','泵选型','浓缩2倍点通量×2的供液需求',initial2,p('pump0Flow')!==null&&initial2!==null&&p('pump0Flow')>=initial2,'该点通量必须来自实验，不用工程设计通量替代。',['研发准则正文5页','实操案例']);if(p('pump0Flow')===null&&initial2!==null)checks.at(-1).status='pending';
  }else row('feed-continuous','泵选型','连续式生产供液需求',selectionReview.caseDesign?.netFlows.feed??null,'reference','按总进料量和设计工作时间折算，不使用批次平均通量倍数。兼反洗/清洗运行点另核。',['研发准则正文6页']);
- assess('booster-duty','泵选型','由实际工作压力核算增压泵扬程',minBooster,p('pump1Head')!==null&&minBooster!==null&&p('pump1Head')>=minBooster,'运行压力和密度缺失时待确认；40bar等设计最高压力不自动作为运行压力。',['研发准则正文6页']);if(p('pump1Head')===null&&minBooster!==null)checks.find(c=>c.id==='booster-duty').status='pending';
+ const series=!!(e.projectContext?.standardName||e.projectEquipment?.savedReviewInputs?.standardName)&&p('pump2Count')===1;
+ const boostHead=series?calc([p('pump1Head'),p('pump2Head')],(a,b)=>a+b):p('pump1Head');
+ assess('booster-duty','泵选型','由实际工作压力核算增压泵扬程',minBooster,boostHead!==null&&minBooster!==null&&boostHead>=minBooster,'运行压力和密度缺失时待确认；40bar等设计最高压力不自动作为运行压力。',['研发准则正文6页']);if(boostHead===null&&minBooster!==null)checks.find(c=>c.id==='booster-duty').status='pending';
  const configuredExtra=[[2,'增压泵2'],[4,'循环泵2'],[5,'清洗泵'],[6,'补水泵']].filter(([i])=>p('pump'+i+'Count')!==0&&['Flow','Head','Model'].some(k=>f(e,'pump'+i+k))).map(([i,title])=>[i,title,'pump'+i+'CasingPressure']);
  for(const [i,title,pressureKey]of [[0,'进料泵','feedCasingPressure'],[1,'增压泵','boostCasingPressure'],[3,'循环泵','loopCasingPressure'],...configuredExtra]){
   const q=p('pump'+i+'Flow'),head=p('pump'+i+'Head'),chosen=f(e,'pump'+i+'Model')?.value||'',power=p('pump'+i+'Power'),identity=identifyPump(chosen,f(e,'pump'+i+'Connection')?.value||''),entry=identity.entry;
   if(identity.portReference?.connectionUnavailable)row('pump-'+i+'-connection','泵接口',title+'型号与连接形式',f(e,'pump'+i+'Connection')?.value||null,'fail',identity.portReference.reason,identity.portReference.sources);
-  const options=pumpCandidates(q,head,{requiredPressure:n(pressureKey)??p('pump'+i+'CasingPressure'),connection:f(e,'pump'+i+'Connection')?.value||''});candidates.push({pumpIndex:i,title,selectedModel:chosen||null,modelEvidence:{...identity,entry:undefined},options,npshReference:pumpNpshReference(chosen,q)});
+  const shared=i===0&&sharedFeed;
+  const options=shared&&blockedDuty?[]:pumpCandidates(q,head,{duties:shared&&bothPoints?[cipDuty]:[],requiredPressure:n(pressureKey)??p('pump'+i+'CasingPressure'),connection:f(e,'pump'+i+'Connection')?.value||''});candidates.push({pumpIndex:i,title,...(shared?{dutyScope:blockedDuty?'pending':bothPoints?'production-and-cip':'production-only',dutyNote:feedNote}:{}),selectedModel:chosen||null,modelEvidence:{...identity,entry:undefined},options,npshReference:pumpNpshReference(chosen,q)});
   const h=entry&&q!==null?interpolatePump(entry.points,q):null;
   assess('pump-'+i+'-curve','泵选型',title+'所填型号Q-H对照',h,head!==null&&h!==null&&h>=head,identity.reason+(entry?' 曲线工况为20℃不含空气清水、'+identity.rpm+'rpm；不外推，不等于实料变频点选型通过。':''),[manual.source+' '+(identity.sourcePage||manual.handbookFamilies[identity.family]||manual.page)]);
   if(head===null&&h!==null)checks.at(-1).status='pending';
   const density=n('density'),source=f(e,'pump'+i+'Source')?.value;
   const hydraulicKw=q>0&&head>0&&density>0?density*9.80665*(q/3600)*head/1000:null;
   const impossible=power!==null&&(power<=0||hydraulicKw!==null&&power<hydraulicKw);
-  const documented=q>0&&head>0&&power>0&&source?.trim();
-  row('pump-'+i+'-duty-power','泵选型',title+'工况扬程与配套功率',power,impossible?'fail':documented?'reference':'pending',
-   impossible?'填写的功率非正或低于同工况水力功率，需核实流量、扬程、密度和功率口径。':documented?'已记录同一台泵的流量、扬程、功率及项目依据，实际运行点按该依据复核。':'以同一工况流量、扬程和对应的配套功率表或试验记录核对。单凭扬程不能确定电机额定功率。',
-   [source||'步骤一泵工况填写']);
-  checks.at(-1).duty={flowM3h:q,headM:head,ratedKw:power,hydraulicKw};
+  const basis=String(source??'').trim(),hasBasis=!!basis&&!/^(待确认|待填写|待补充|未知|未提供|无|[-—/]+)$/.test(basis);
+  const documented=q>0&&head>0&&power>0&&hasBasis;
+  // Compare the exact handbook configuration only. Never write a reference into project power.
+  const standard=entry&&!identity.portReference?.connectionUnavailable&&entry.motorRatedKw>0
+   ?{model:identity.prefix+entry.model,ratedKw:entry.motorRatedKw,source:manual.source,sourcePage:entry.sourcePage,sha256:manual.sha256}:null;
+  const differs=!!standard&&power>0&&power!==standard.ratedKw;
+  const note=standard?' 南方手册同型号'+standard.model+'标配电机'+standard.ratedKw+' kW，仅对照额定值，实际耗功另核。'+
+   (differs?'项目填写'+power+' kW，与标配不同。保留项目值，请核实厂家、功率口径及特殊配置依据。':power===null?'项目配套功率待确认，不自动代填。':''):'';
+  row('pump-'+i+'-duty-power','泵选型',title+'工况扬程与配套功率',power,impossible?'fail':documented&&!differs?'reference':'pending',
+   (impossible?'填写的功率非正或低于同工况水力功率，需核实流量、扬程、密度和功率口径。':documented?'已记录项目流量、扬程、功率及依据，实际运行点仍需复核。':'按同一工况核对流量、扬程、配套额定功率及依据。单凭扬程不能确定电机额定功率。')+note,
+   [hasBasis?basis:'步骤一泵工况填写',...(standard?[standard.source+' '+standard.sourcePage]:[])]);
+  checks.at(-1).duty={flowM3h:q,headM:head,ratedKw:power,hydraulicKw,hasBasis,standard,differs};
   const rating=identity.rating??null,needed=n(pressureKey)??p('pump'+i+'CasingPressure');row('pump-'+i+'-pressure','泵选型',title+'壳体耐压',rating,needed===null||rating===null?'pending':needed<=rating?'pass':'fail',identity.state==='recognized'?identity.reason+' 区段耐压不自动等同全系统最高压力；特殊订货必须另有证明。':identity.reason+' 缺对应型号壳体额定压力，不套用其他系列。',[manual.source+' PDF5 / 正文4–5页']);
   const storedNeeded=p('pump'+i+'CasingPressure');if(n(pressureKey)!==null&&storedNeeded!==null&&n(pressureKey)!==storedNeeded)row('pump-'+i+'-pressure-conflict','泵选型',title+'两处所需耐压依据',null,'fail','步骤一模块填写值与本次核对栏不同；需统一依据，不能以较小值放行。');
   if([1,2,3,4].includes(i)&&needed!==null&&n('productionPressure')!==null&&needed<n('productionPressure'))row('pump-'+i+'-pressure-basis','泵选型',title+'所填耐压依据',needed,'fail','所填区段所需耐压低于实际生产运行压力，不能用它放行型号。');
   row('pump-'+i+'-material','泵选型',title+'材质、物性和密封',null,'pending','已选材质要求与厂家供货材质证明不同；CDM与CDMF过流部件材料不完全相同。需完整订货型号、机封及本工况物性兼容确认，不由管路密封材质代替泵机封。',[manual.source+' PDF5–7']);
  }
- const calculatedNpsha=calc([n('npshPb'),n('density'),n('npshStaticHead'),n('npshSuctionLoss'),n('npshVapourHead')],(pb,rho,staticHead,loss,vapour)=>rho>0?pb*100000/(rho*9.80665)+staticHead-loss-vapour:null),npsha=n('npsha')??calculatedNpsha;
- if(n('npsha')!==null&&calculatedNpsha!==null)assess('npsh-consistency','泵选型','直接填写与吸入条件计算NPSHa差值',Math.abs(n('npsha')-calculatedNpsha),Math.abs(n('npsha')-calculatedNpsha)<=.1,'两种同工况依据须一致，允许0.1m显示差；不以默认大气压或水密度补缺。');
- assess('pump-npsh','泵选型','所填工况NPSHa−NPSHr安全余量',calc([npsha,n('npshr')],(a,b)=>a-b),npsha!==null&&n('npshr')!==null&&npsha-n('npshr')>=.5,'NPSHa可由明确的绝对液面压力、密度、静压头、吸入损失和汽化水头计算；安全余量至少0.5m。'+(candidates.some(c=>c.npshReference)?'已列所选95系列手册NPSH参考区间，仅适用图示清水/转速条件，不写入项目NPSHr，也不据此判安全裕量。':'本次所选型号或流量未匹配已接入的95系列手册参考范围；其他曲线不读图猜数。')+'本项仍只使用明确填写并确认适用泵及工况的NPSHr。',[manual.source+' PDF5']);
+ const suction=suctionDuty(n),calculatedNpsha=suction.calculated,source=[manual.source+' PDF5 / 最小进口压力'];
+ if(suction.maximumLift!==null)row('pump-maximum-lift','泵选型','按最小安全余量计算的最大吸程（m）',suction.maximumLift,'reference',
+  (suction.maximumLift<0?'负值表示至少需要相应的正进口水头。':'实际吸程不得超过该值。')+suction.scope,source);
+ if(suction.belowVapour)row('invalid-suction-head','泵选型','吸入口有效汽蚀余量为负',calculatedNpsha,'fail','吸入条件不足。请核对液面绝对压力、液位标高、管损和汽化压力。',source);
+ if(suction.difference!==null)assess('npsh-consistency','泵选型','直接填写与吸入条件计算NPSHa差值',suction.difference,!suction.disagreement,'两种同工况依据须一致，允许0.1m显示差。安全余量分别核对，任一不足均不能通过。',source);
+ assess('pump-npsh','泵选型','所填工况NPSHa−NPSHr安全余量',suction.margin,suction.meets,suction.scope+'同时提供实填和计算值时，列出较小余量。'+'NPSHa可由明确的绝对液面压力、密度、静压头、吸入损失和汽化水头计算；安全余量至少0.5m。'+(candidates.some(c=>c.npshReference)?'已列所选95系列手册NPSH参考区间，仅适用图示清水/转速条件，不写入项目NPSHr，也不据此判安全裕量。':'本次所选型号或流量未匹配已接入的95系列手册参考范围；其他曲线不读图猜数。')+'本项仍只使用明确填写并确认适用泵及工况的NPSHr。',[manual.source+' PDF5']);
+ checks.at(-1).suction=suction;
  const basis=e.projectContext?.designBasis||f(e,'designBasis')?.value,prodPermeate=basis==='回收率'?calc([p('C10'),p('C12'),p('C11')],(feed,r,t)=>t>0?feed*r/100/t:null):basis==='浓缩倍率'?calc([p('C10'),p('concentrationFactor'),p('C15'),p('C11')],(feed,factor,water,t)=>factor>=1&&t>0?(feed-feed/factor+water)/t:null):null;
  row('selected-basis','膜壳接口','本次膜配置设计依据',basis||null,basis?'pass':'pending',basis?'沿用当前已确认的步骤一选择，浓缩倍率/回收率不互算。':'上传两表缺明确的设计依据选择，不择一推算流量。');
  const shellPermeate=calc([prodPermeate,shells],(a,b)=>b>0?a/b:null),id=n('housingPermeateId'),ports=n('housingPermeatePorts'),vp=calc([shellPermeate,id,ports],(q,d,c)=>d>0&&c>0?q/3600/(Math.PI*(d/1000)**2/4*c):null);
@@ -146,5 +181,5 @@ export function auditEngineering(e,raw={}){
  const counts=checks.reduce((a,c)=>(a[c.status]=(a[c.status]||0)+1,a),{});
  const gapReview=classifyEngineeringGaps({e,inputs,checks,candidates,calculatedNpsha});
  const knownValues=Object.fromEntries(e.facts.filter(f=>f.document===e.primary&&f.usable&&f.key!=='pipeDetails').map(f=>[f.key,f.value]));const knownRules=e.projectEquipment?.knownRules?{...e.projectEquipment.knownRules,pipes:knownPipeDesign(knownValues,{...knownValues,designBasis:e.projectContext?.designBasis,...inputs},e.projectEquipment.moduleType)}:null;
- return {knownRules,selectionReview,guidelineSelection,revision:'engineering-checks-20261125-v15-cip-passage',inputs,inputSources,checks,candidates,interlocks,counts,gapReview,sourceObservations:e.sourceObservations||[],derived:{npsha:calculatedNpsha,source:'液面绝对压力/(密度×g)+静压头−吸入损失−汽化水头；输入不全保持空'},hasFailures:checks.some(c=>c.status==='fail'&&c.blocking!==false),engineeringApproved:false,sourceManual:{title:manual.source,sha256:manual.sha256,page:manual.page},scope:'核对算术、资料边界、型号曲线和设计因果；资料不足保留null/待确认。'};
+ return {knownRules,selectionReview,guidelineSelection,revision:'engineering-checks-20261204-v19-suction',inputs,inputSources,checks,candidates,interlocks,counts,gapReview,sourceObservations:e.sourceObservations||[],derived:{npsha:calculatedNpsha,source:'液面绝对压力/(密度×g)+静压头−吸入损失−汽化水头；输入不全保持空'},hasFailures:checks.some(c=>c.status==='fail'&&c.blocking!==false),engineeringApproved:false,sourceManual:{title:manual.source,sha256:manual.sha256,page:manual.page},scope:'核对算术、资料边界、型号曲线和设计因果；资料不足保留null/待确认。'};
 }

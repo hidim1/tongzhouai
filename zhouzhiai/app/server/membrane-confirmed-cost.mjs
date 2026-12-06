@@ -1,3 +1,4 @@
+import {cacheProjectQuantities} from './membrane-quantity-cache.mjs';
 import JSZip from 'jszip';
 import {actualCostSheet,costWrapStyles} from './membrane-actual-cost-sheet.mjs';
 import {digest,ledgerPart,readProjectPackage,worksheetPaths,writeProjectPackage} from './membrane-ledger-package.mjs';
@@ -67,6 +68,7 @@ export async function writeConfirmedCost(bytes,version,{rows=confirmedRows(versi
  if(new Set(entries.map(e=>e.key)).size!==entries.length)throw Error('确认清单的物料关联存在重复');
  const ledger={...base,id:'equipment-confirmed-'+confirmedListHash(version),entries,confirmedList:{versionId:version.id,revision:version.revision||0,auditId:version.bomAudit.auditId,viewId:version.bomAudit.viewId,at,sha256:confirmedListHash(version)},engineeringApproved:false};
  const styles=await costWrapStyles(zip);zip.file(sheet,actualCostSheet(await zip.file(sheet).async('string'),ledger,styles));
+ await cacheProjectQuantities(zip,paths);
  const payload=JSON.parse(Buffer.from((await zip.file(ledgerPart).async('string')).match(/<payload sha256="[a-f0-9]{64}">([A-Za-z0-9+/=]+)<\/payload>/)[1],'base64').toString());
  const refs=payload.projection.refs.filter(([name])=>name!=='成本核算表');for(const m of (await zip.file(sheet).async('string')).matchAll(/<c\b[^>]*\br="([A-Z]+\d+)"/g))refs.push(['成本核算表',m[1]]);
  await writeProjectPackage(zip,ledger,refs);

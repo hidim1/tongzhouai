@@ -529,3 +529,11 @@
 #membrane-step-one .m-review-known-pipes th:nth-child(4){width:39%}
 #membrane-step-one .m-review-known-pipes td{min-width:0}
 #membrane-step-one .m-review-known-pipes .m-review-result{min-width:0;overflow-wrap:anywhere}
+#membrane-step-one .mn-settings{margin:12px 0;padding:10px;border:1px solid #dbe7ef;border-radius:7px}
+.mn-settings summary{cursor:pointer;color:#076584;font-weight:600}
+.mn-row{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:10px 0}
+#membrane-step-one .mn-row label{display:flex;align-items:center;gap:6px}
+#membrane-step-one .mn-row :is(input:not([type=checkbox]),select){width:140px}
+#membrane-step-one .mn-row input[type=checkbox]{width:auto}
+
+#membrane-step-one .mn-lane{display:block;margin:10px 0 5px;color:#007d99}

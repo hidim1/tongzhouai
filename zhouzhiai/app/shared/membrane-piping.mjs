@@ -4,7 +4,7 @@ export {basis as pipeBasis};
 export const pipeDutyOptions=[{key:'production',label:'生产',columns:sizing.columns.filter(c=>'JKLMNO'.includes(c.column))},{key:'cip',label:'CIP',columns:sizing.columns.filter(c=>'PQR'.includes(c.column))}];
 export const pipeLinks=[['feed-in','客户进料罐 → 进料切换','feedTank','feedSelect'],['feed-pump','进料泵 → 保安过滤入口','feedPump','guardIn'],['booster-in','保安过滤出口 → 增压泵','guardOut','booster'],['membrane-in','循环泵 → 膜组进料总管','loopPump','feedHeader'],['loop-return','膜组浓液总管 → 循环汇合','retHeader','loopMix'],['customer-return','浓液回客户罐','retFeed','feedTank'],['product-out','透析产品 → 客户接口','perProduct','perOutlet'],['cip-in','清洗过滤 → 清洗供液切换','cipY','cipSelect'],['drain-out','清洗排放 → 客户接口','cipDrain','drainOutlet']].map(([key,label,from,to])=>({key,label,from,to}));
 // Additional routes mirror the existing, validated coil graph. No new equipment or routing is invented.
-const fixedLinks=[['feedSelect','suction','进料切换 → 泵吸入口汇合'],['suction','feedPump','吸入口汇合 → 进料泵'],['cipTank','cipBottom','清洗罐 → 罐底汇合'],['cipBottom','cipY','清洗罐底 → Y型过滤器'],['cipSelect','suction','清洗供液切换 → 泵吸入口'],['booster','loopMix','增压泵 → 循环汇合'],['loopMix','loopPump','循环汇合 → 循环泵'],['retHeader','retCV','浓液总管 → 调节阀'],['retCV','retSelector','调节阀 → 浓液分流'],['retSelector','retFeed','浓液分流 → 客户回流阀'],['retSelector','retCip','浓液分流 → 清洗回液阀'],['retCip','cipTank','浓液清洗回液阀 → 清洗罐'],['retSelector','retDischarge','浓液分流 → 浓液排放阀'],['retDischarge','retOutlet','浓液排放阀 → 客户排放接口'],['perHeader','perCheck','透析总管 → 止回阀'],['perCheck','perSelector','止回阀 → 透析分流'],['perSelector','perProduct','透析分流 → 产品阀'],['perSelector','perCip','透析分流 → 清洗回液阀'],['perCip','cipTank','透析清洗回液阀 → 清洗罐'],['cipBottom','cipDrain','清洗罐底 → 排放阀']];
+const fixedLinks=[['feedSelect','suction','进料切换 → 泵吸入口汇合'],['suction','feedPump','吸入口汇合 → 进料泵'],['cipTank','cipBottom','清洗罐 → 罐底汇合'],['cipBottom','cipY','清洗罐底 → Y型过滤器'],['cipSelect','suction','清洗供液切换 → 泵吸入口'],['booster','loopMix','增压泵 → 循环汇合'],['booster','booster2','一级增压泵 → 二级增压泵'],['booster2','loopMix','二级增压泵 → 循环汇合'],['loopMix','loopPump','循环汇合 → 循环泵'],['retHeader','retCV','浓液总管 → 调节阀'],['retCV','retSelector','调节阀 → 浓液分流'],['retSelector','retFeed','浓液分流 → 客户回流阀'],['retSelector','retCip','浓液分流 → 清洗回液阀'],['retCip','cipTank','浓液清洗回液阀 → 清洗罐'],['retSelector','retDischarge','浓液分流 → 浓液排放阀'],['retDischarge','retOutlet','浓液排放阀 → 客户排放接口'],['perHeader','perCheck','透析总管 → 止回阀'],['perCheck','perSelector','止回阀 → 透析分流'],['perSelector','perProduct','透析分流 → 产品阀'],['perSelector','perCip','透析分流 → 清洗回液阀'],['perCip','cipTank','透析清洗回液阀 → 清洗罐'],['cipBottom','cipDrain','清洗罐底 → 排放阀']];
 for(const[from,to,label]of fixedLinks)pipeLinks.push({key:from+'__'+to,from,to,label});
 for(let n=0;n<12;n++)for(const[from,to,label]of [['feedHeader','shell'+n,'进料总管 → 膜壳'+(n+1)],['shell'+n,'retHeader','膜壳'+(n+1)+' → 浓液总管'],['shell'+n,'perHeader','膜壳'+(n+1)+' → 透析总管']])pipeLinks.push({key:from+'__'+to,from,to,label});
 for(let n=0;n<6;n++)for(const[from,to,label]of [['guardIn','bag'+n,'保安过滤入口 → 过滤器'+(n+1)],['bag'+n,'guardOut','过滤器'+(n+1)+' → 保安过滤出口'],['bag'+n,'bag'+n+'Vent','过滤器'+(n+1)+' → 排气支管']])pipeLinks.push({key:from+'__'+to,from,to,label});
@@ -69,9 +69,30 @@ export function pipeDutyReview(pipe,wall,linked=true){
   if(boundary)reason+='；外围对接按原表J90原则上≤2.5m/s，与该流股上限取更严者；工程例外未提供，不代为批准';
   return[d.key,{status,flow,category:category?.column||null,limit,innerDiameter,velocity,source:pipe.source||null,sources:[...(wall?.sources||[]),...(category?[category.sourceRef]:[]),...(mismatch?[expected.sourceRef]:[]),...(boundary?[boundaryVelocity.source]:[])],reason,...(boundary?{boundaryLimit:boundaryVelocity.limit,categoryLimit:category.limit}:{}),...(mismatch?{expectedCategory:expected.column,expectedLimit:expected.limit}:{}),...(pipe[d.key+'Class']==='其他'?{otherNote:pipe[d.key+'ClassNote']||''}:{}),engineeringApproved:false}];}));
 }
+export const isLoopPipe=p=>['membrane-in','loop-return','loopMix__loopPump'].includes(p.link)||/^(?:feedHeader__shell\d+|shell\d+__retHeader)$/.test(p.link);
+
+// The source counts one group of shell connections once, across the entire loop.
+function groupClampIssue(pipe,review,pipes){
+ if(!isLoopPipe(pipe))return '每壳×4仅用于单组内循环管段，其他管段请按图手填卡箍数量';
+ const count=Number(review.shellsA);
+ if(Number(review.loopGroups)!==1||Number(review.groupsA)!==1||!Number.isSafeInteger(count*4)||!Number.isSafeInteger(count)||count<1)
+  return '每壳×4需要明确单组内循环和膜壳数';
+ if(Number(review.groupsB||0)!==0||Number(review.shellsB||0)!==0)
+  return '第二种排列仍有数据，请核对单组配置';
+ if(String(review.shells??'').trim()&&Number(review.shells)!==count)
+  return '选用膜壳总数与单组壳数不一致，请核对';
+ const branch=pipe.link.match(/shell(\d+)/);
+ if(branch&&Number(branch[1])>=count)return '所选膜壳支路超出本组壳数';
+ if(pipe.clamps!==''&&Number(pipe.clamps)!==count*4)
+  return '手填卡箍数与每壳×4不一致，请选择手填或清空冲突值';
+ if(pipes.some(p=>p!==pipe&&isLoopPipe(p)&&p.owner==='我方'&&Number(p.clamps)>0))
+  return '其他内循环管段已有手填卡箍，整组数量可能重复，请按图分段核对';
+ return null;
+}
 export function derivePiping(raw,review={}){
- const inputs=normalizePiping(raw),pipes=inputs.pipes.map(p=>{const link=pipeLinks.find(l=>l.key===p.link),wall=qualifiedPipeWall(p),source=p.source||null,eligible=Boolean(link&&source&&p.owner==='我方'),n=k=>p[k]!==''&&eligible?Number(p[k]):null;let clamps=n('clamps');if(p.clampRule==='shells-x4')clamps=eligible&&review.loopGroups==='1'&&review.groupsA==='1'&&Number.isSafeInteger(Number(review.shellsA))&&Number(review.shellsA)>0?Number(review.shellsA)*4:null;
-  return{...p,linkInfo:link||null,wall,dutyReview:pipeDutyReview(p,wall,link||false),quantity:n('length'),flangeQuantity:n('flanges'),clampQuantity:clamps,eligible,pending:[!link?'缺少明确起终点':null,!source?'缺少本项目依据及版本':null,p.owner!=='我方'?'供货边界未确认为我方；不计入我方用量':null,!pipeWallMaterialSupported(p.material)?'该材质的外径与壁厚适用依据待确认，不套用原钢管表':!wall?'原表没有唯一匹配的管径/压力等级壁厚':null,p.length===''?'管长待确认':null,p.flanges===''?'法兰数量待确认；原表抬头引用不采用':null,p.clampRule==='shells-x4'&&clamps===null?'每壳×4需要明确单组内循环和膜壳数':p.clampRule!=='shells-x4'&&p.clamps===''?'卡箍数量待确认':null].filter(Boolean)};});
+ const inputs=normalizePiping(raw),pipes=inputs.pipes.map(p=>{const link=pipeLinks.find(l=>l.key===p.link),wall=qualifiedPipeWall(p),source=p.source||null,eligible=Boolean(link&&source&&p.owner==='我方'),n=k=>p[k]!==''&&eligible?Number(p[k]):null;const fromGroup=p.clampRule==='shells-x4',issue=fromGroup?groupClampIssue(p,review,inputs.pipes):null;
+  const clamps=fromGroup?(eligible&&!issue?Number(review.shellsA)*4:null):n('clamps');
+  return{...p,linkInfo:link||null,wall,dutyReview:pipeDutyReview(p,wall,link||false),quantity:n('length'),flangeQuantity:n('flanges'),clampQuantity:clamps,eligible,pending:[!link?'缺少明确起终点':null,!source?'缺少本项目依据及版本':null,p.owner!=='我方'?'供货边界未确认为我方；不计入我方用量':null,!pipeWallMaterialSupported(p.material)?'该材质的外径与壁厚适用依据待确认，不套用原钢管表':!wall?'原表没有唯一匹配的管径/压力等级壁厚':null,p.length===''?'管长待确认':null,p.flanges===''?'法兰数量待确认；原表抬头引用不采用':null,issue||(clamps===null?'卡箍数量待确认':null)].filter(Boolean)};});
  const interfaces=inputs.interfaces.map(i=>{
   const endpoint=interfaceEndpoints.find(e=>e.key===i.endpoint),pipe=pipes.find(p=>p.id===i.pipeId);
   const directionIssue=boundaryDirectionConflict(i);

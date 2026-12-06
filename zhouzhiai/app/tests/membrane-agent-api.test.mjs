@@ -1,3 +1,4 @@
+import {fileURLToPath} from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,7 +8,7 @@ import express from 'express';
 
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zhouzhi-membrane-agent-api-'));
 process.env.TONGZHOU_DATA_DIR=dir;
-process.env.ZHOUZHI_MEMBRANE_DATA=new URL('./fixtures/membrane/',import.meta.url).pathname;
+process.env.ZHOUZHI_MEMBRANE_DATA=fileURLToPath(new URL('./fixtures/membrane/',import.meta.url));
 const {installPreview}=await import('../server/preview-routes.mjs');
 const {previewAI}=await import('../server/preview-ai.mjs');
 const {newProject}=await import('../server/store.mjs');

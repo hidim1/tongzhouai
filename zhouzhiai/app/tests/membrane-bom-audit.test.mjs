@@ -11,6 +11,15 @@ function drawing({dx=0,dy=0,tag='S1PK3001',duplicate=false,range='S1VS8001-03'}=
   b+=pair(0,'TEXT')+pair(5,'R'+v)+pair(8,0)+pair(10,x+150)+pair(20,y+180)+pair(40,3)+pair(1,range);
  }return Buffer.from(b+pair(0,'ENDSEC')+pair(0,'EOF'));
 }
+test('块定义缺失时保留本图框属性线索，不计入可计数图元',()=>{
+ const raw=drawing({tag:'S1VC7001',range:'省略3个'}).toString().replaceAll(pair(2,'泵')+pair(10,100),pair(2,'未转换块')+pair(10,100));
+ const [a,b]=readDrawingEvidence(Buffer.from(raw)).views;
+ assert.deepEqual(a.attributeCandidates.map(c=>c.tags),[['S1VC7001']]);
+ assert.equal(a.components.some(c=>c.tags.includes('S1VC7001')),false);
+ assert.ok(a.annotations.some(t=>t.text==='省略3个'));
+ assert.equal(b.attributeCandidates.length,0);
+ assert.ok(b.components.some(c=>c.tags.includes('S1VC7001')));
+});
 const mapping=(scale,view)=>({summary:'按本视图核对',issues:[],rows:scale.rows.map(r=>({rowId:r.id,certainty:r.name.includes('输料泵')?'direct':'missing',sourceIds:r.name.includes('输料泵')?view.components.filter(c=>c.tags.some(t=>t.includes('PK'))).map(c=>c.id):[],reason:r.name.includes('输料泵')?'泵位号对应输料段':'未取得直接图示来源，待补资料'}))});
 test('真实XLSX结构读取排除联系人，按输入重算公式且不改字节',async()=>{const bytes=await workbook(),before=fingerprint(bytes),s=await readScaleEvidence(bytes);assert.equal(s.rows.length,3);assert.equal(s.rows[0].section,'进料模块');assert.equal(s.engineering.find(e=>e.label==='透析液总体积').value,75);assert(!JSON.stringify(s).includes('PRIVATE_CUSTOMER'));assert(!JSON.stringify(s).includes('13999999999'));assert.equal(fingerprint(bytes),before);});
 test('属性顺序、平移、编号变化和多视图分隔；范围展开不把最大序号当数量',()=>{for(const dx of [0,5432]){const d=readDrawingEvidence(drawing({dx,dy:-900,tag:'S1PK3017'}));assert.equal(d.views.length,2);assert(d.views[0].components.some(c=>c.tags[0]==='S1PK3017'));assert.equal(d.views[0].components.length,2);assert.equal(countSources(d.views[0],[d.views[0].components[1].id]).quantity,3);assert.throws(()=>countSources(d.views[0],[d.views[1].components[0].id]),/不属于/);}assert.deepEqual(expandTags('S1VS8013')[0].tags,['S1VS8013']);assert(expandTags('S1VS8005-01')[0].rangeInvalid);assert.equal(expandTags('S1FM6001~6012')[0].tags.length,12);assert.equal(expandTags('S1FM6001~S1FM6012')[0].tags.length,12);assert(expandTags('S1FM6001~S1FM7012')[0].rangeInvalid);});

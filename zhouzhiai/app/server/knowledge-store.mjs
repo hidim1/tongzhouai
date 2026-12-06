@@ -63,8 +63,8 @@ export class KnowledgeStore{
    fs.chmodSync(this.file,0o600);
   }else if(![1,2].includes(this.db.prepare('PRAGMA user_version').get().user_version))throw Error('知识数据库版本不匹配');
  }
- transaction(fn){this.db.exec('BEGIN IMMEDIATE');try{const value=fn();this.db.exec('COMMIT');return value;}catch(error){this.db.exec('ROLLBACK');throw error;}}
- async importSnapshot({snapshotRelativePath,slug='supplier-manuals',name='供应商说明书资料库'}){
+ transaction(fn){if(this.db.isTransaction)return fn();this.db.exec('BEGIN IMMEDIATE');try{const value=fn();this.db.exec('COMMIT');return value;}catch(error){this.db.exec('ROLLBACK');throw error;}}
+ async importSnapshot({snapshotRelativePath,slug='supplier-manuals',name='供应商说明书资料库',afterImport}){
   if(!/^[a-z][a-z0-9-]{0,63}$/.test(slug)||!validRelative(snapshotRelativePath))throw Error('资料集合无效');
   const manifestFile=knowledgeFile(this.dataDir,snapshotRelativePath+'/资料来源与校验清单.json');
   const bytes=fs.readFileSync(manifestFile),manifest=JSON.parse(bytes);
@@ -102,13 +102,14 @@ export class KnowledgeStore{
     this.db.prepare("INSERT INTO extractions(id,blob_sha256,parser_version,status) VALUES(?,?,?,'pending') ON CONFLICT(blob_sha256,parser_version) DO NOTHING").run('extraction-'+randomUUID(),f.sha256,KNOWLEDGE_PARSER_VERSION);
    }
    this.db.prepare('UPDATE collections SET current_import_id=?,updated_at=? WHERE id=?').run(importId,timestamp,collectionId);
+   afterImport?.(collectionId);
    return {importId,collectionId,files:prepared.length,unchanged:false};
   });
  }
- claim({leaseMs=300000,parserVersion=KNOWLEDGE_PARSER_VERSION,retryFailed=false}={}){
+ claim({leaseMs=300000,parserVersion=KNOWLEDGE_PARSER_VERSION,retryFailed=false,blobHash=null}={}){
   return this.transaction(()=>{
    const timestamp=now();
-   const selected=this.db.prepare("SELECT e.*,b.extension FROM extractions e JOIN blobs b ON b.sha256=e.blob_sha256 WHERE e.parser_version=? AND (e.status='pending' OR (e.status='running' AND e.lease_until<?) OR (?=1 AND e.status='failed' AND e.attempts<3)) AND EXISTS(SELECT 1 FROM blob_locations l WHERE l.blob_sha256=e.blob_sha256) ORDER BY e.rowid LIMIT 1").get(parserVersion,timestamp,retryFailed?1:0);
+   const selected=this.db.prepare("SELECT e.*,b.extension FROM extractions e JOIN blobs b ON b.sha256=e.blob_sha256 WHERE e.parser_version=? AND (? IS NULL OR e.blob_sha256=?) AND (e.status='pending' OR (e.status='running' AND e.lease_until<?) OR (?=1 AND e.status='failed' AND e.attempts<3)) AND EXISTS(SELECT 1 FROM blob_locations l WHERE l.blob_sha256=e.blob_sha256) ORDER BY e.rowid LIMIT 1").get(parserVersion,blobHash,blobHash,timestamp,retryFailed?1:0);
    if(!selected)return null;
    if(selected.status==='running')this.db.prepare("UPDATE extraction_attempts SET outcome='interrupted',finished_at=? WHERE extraction_id=? AND outcome='running'").run(timestamp,selected.id);
    const token=randomUUID(),attemptId='attempt-'+randomUUID();
@@ -142,13 +143,13 @@ export class KnowledgeStore{
   if(this.db.prepare('PRAGMA user_version').get().user_version<2)return rows;
   return rows.map(u=>({...u,ocr:this.db.prepare("SELECT j.status,r.text,r.text_sha256,r.lines_json,r.review_required,r.blank_candidate FROM ocr_jobs j LEFT JOIN ocr_results r ON r.job_id=j.id WHERE j.source_unit_id=? AND j.engine_version='mac-text-v1'").get(u.id)||null}));
  }
- queueOCR(){return this.transaction(()=>{
-  const rows=this.db.prepare("SELECT u.id,e.blob_sha256,u.kind,u.ordinal FROM content_units u JOIN extractions e ON e.id=u.extraction_id WHERE e.parser_version=? AND u.status='needs_ocr' AND u.kind IN ('page','image','slide','sheet')").all(KNOWLEDGE_PARSER_VERSION);let created=0;
+ queueOCR(blobHash=null){return this.transaction(()=>{
+  const rows=this.db.prepare("SELECT u.id,e.blob_sha256,u.kind,u.ordinal FROM content_units u JOIN extractions e ON e.id=u.extraction_id WHERE e.parser_version=? AND (? IS NULL OR e.blob_sha256=?) AND u.status='needs_ocr' AND u.kind IN ('page','image','slide','sheet')").all(KNOWLEDGE_PARSER_VERSION,blobHash,blobHash);let created=0;
   for(const u of rows){if(u.kind==='sheet')u.kind='image';const id=identifier('ocr',json([u.blob_sha256,u.kind,u.ordinal,'mac-text-v1']));created+=this.db.prepare("INSERT INTO ocr_jobs VALUES(?,?,?,?,?,'mac-text-v1','pending',0,NULL,NULL,NULL,?,NULL) ON CONFLICT(blob_sha256,kind,ordinal,engine_version) DO UPDATE SET source_unit_id=excluded.source_unit_id").run(id,u.blob_sha256,u.id,u.kind,u.ordinal,now()).changes;}
   return {eligible:rows.length,registered:created};
  });}
- claimOCR(){return this.transaction(()=>{
-  const row=this.db.prepare("SELECT * FROM ocr_jobs WHERE status='pending' OR (status='running' AND lease_until<?) ORDER BY rowid LIMIT 1").get(now());if(!row)return null;
+ claimOCR(blobHash=null){return this.transaction(()=>{
+  const row=this.db.prepare("SELECT * FROM ocr_jobs WHERE (? IS NULL OR blob_sha256=?) AND (status='pending' OR (status='running' AND lease_until<?)) ORDER BY rowid LIMIT 1").get(blobHash,blobHash,now());if(!row)return null;
   const token=randomUUID();this.db.prepare("UPDATE ocr_jobs SET status='running',attempts=attempts+1,lease_token=?,lease_until=?,last_error=NULL WHERE id=?").run(token,new Date(Date.now()+600000).toISOString(),row.id);
   const source=this.db.prepare('SELECT kind,structured_json FROM content_units WHERE id=?').get(row.source_unit_id);
   return {...row,token,sourcePart:source?JSON.parse(source.structured_json).part||'':'',sourceUnitKind:source?.kind||row.kind,locations:this.db.prepare('SELECT data_relative_path FROM blob_locations WHERE blob_sha256=? ORDER BY verified_at DESC').all(row.blob_sha256).map(l=>l.data_relative_path)};

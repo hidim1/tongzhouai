@@ -3,3 +3,12 @@
 .kl-stop{border:1px solid #d2e2e9;background:white;border-radius:7px;color:#5b7f90;padding:7px 12px;font:inherit;font-size:12px;cursor:pointer}
 
 .kl-diagnosis-form{display:grid;gap:10px;margin-top:22px}.kl-diagnosis-form>label{font-size:14px;color:#315969;margin-top:8px}.kl-diagnosis-form>input,.kl-diagnosis-form>textarea{width:100%;box-sizing:border-box;border:1px solid #d6e5eb;border-radius:8px;padding:11px 13px;font:inherit;font-size:14px;color:#234b5c;background:#fff;line-height:1.6}.kl-diagnosis-form>textarea{resize:vertical;min-height:110px}.kl-diagnosis-form .kl-note{margin:0}.kl-followup{display:flex;gap:8px;align-items:center}.kl-diagnosis .kl-finding h4{margin:0 0 10px}.kl-diagnosis .kl-finding b{font-size:14px}.kl-diagnosis ol{padding-left:24px}.kl-sources{margin-top:24px}.kl-sources summary{cursor:pointer;font-size:14px}.kl-sources a{color:#0086a3}.kl-sources blockquote{margin:12px 0 0;padding-left:14px;border-left:3px solid #d7e8ed;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.8}.kl-ai input:focus-visible,.kl-ai textarea:focus-visible{outline:2px solid #00a0c2;outline-offset:2px}
+
+.kl-view-switch{display:flex;gap:4px;margin:0 0 20px;padding:4px;width:fit-content;background:#eaf2f5;border-radius:8px}
+.kl-view-switch button{border:0;padding:8px 20px;background:transparent;color:#456574;border-radius:5px;cursor:pointer}
+.kl-view-switch button[aria-pressed=true]{background:white;color:#006e89;box-shadow:0 1px 4px #254b571f}
+.kl-page>.kl-preparation+.kl-preparation,.kl-page>.kl-preparation+.kl-metrics{margin-top:18px}
+.kl-page blockquote{white-space:pre-wrap;overflow-wrap:anywhere}
+
+.kl-concepts{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.kl-concepts button{font:inherit;font-size:12px;color:#126c81;background:#edf6f8;border:1px solid #cbe2e8;border-radius:5px;padding:3px 9px;cursor:pointer}

@@ -49,8 +49,9 @@ def run(file, kind, ordinal, binary, source_part=""):
                 original_part = 'ppt/slides/slide' + str(ordinal) + '.xml' if kind == 'slide' else source_part
                 if not original_part.startswith(('ppt/slides/', 'xl/worksheets/', 'word/')) or '..' in original_part.split('/'):
                     raise ValueError('OCR_PART_INVALID')
-                parts = [original_part]
-                assets = []
+                direct_image = file.suffix.lower() == '.docx' and original_part.startswith('word/media/')
+                parts = [] if direct_image else [original_part]
+                assets = [original_part] if direct_image else []
                 visited = set()
                 while parts:
                     current_part = parts.pop()

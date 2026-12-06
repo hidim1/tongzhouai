@@ -5,6 +5,26 @@ function temperatureSpan(clause) {
   return match && Number(match[1].replace('−','-')) < Number(match[2].replace('−','-'));
 }
 
+// Instrument material lists often put the model, span, thread and orientation
+// on one line, separated by either comma. Keep only a unique measurement span.
+// A separate qualification such as “候选,0-1MPa” must not become a selection.
+function instrumentSpan(value, accepts) {
+  const spans = new Set();
+  for (const group of String(value ?? '').split(/[；;\n]/u)) {
+    const fields = group.split(/[,，]/u).map(s => s.trim());
+    for (const [i,field] of fields.entries()) {
+      if (!accepts(field)) continue;
+      const before = fields.slice(0,i).join('，'), after = fields.slice(i+1).join('，');
+      // A pending thread or line rating does not invalidate a separately stated span.
+      if (/(?:候选|参考型号|仅供参考|示例|可选|未选用|不选用|不采用|备选|禁用|排除|冲突|暂定|量程待|未确认量程)/u.test(group)) continue;
+      if (/(?:待确认|待核|待选|待定|参考|未选|或|耐压|过载|承压|工作压力|设计压力|工作温度|设计温度|清洗温度|生产温度)[：:]?$/u.test(before)) continue;
+      if (/^(?:待确认|待核|待选|待定|参考|未选|或)(?:$|[，（(])/u.test(after)) continue;
+      spans.add(field);
+    }
+  }
+  return spans.size === 1 ? [...spans][0] : '';
+}
+
 // A proposed CIP level signal can stay in CAD and the interlock record without
 // creating a separately supplied instrument in the cost list.
 export function costListIncludes(entry) {
@@ -21,6 +41,20 @@ export function costListIncludes(entry) {
 // Render the cost sheet's B column. Detailed design and unselected candidates
 // remain in the project's equipment ledger for review and CAD engineering notes.
 export function selectedCostSpec(name, value) {
+  // Retain conflicting declarations and the rule in the ledger, but never
+  // print two incompatible micron values as a selected purchasing spec.
+  if (/过滤器/.test(name) && /所填滤袋精度不符合|滤袋精度未唯一确定/.test(value)) {
+    const other = String(value).split(/[；;，\n]/u).filter(s =>
+      !/(?:μm|µm|\d\s*um|微米|滤袋精度|需核实|不视为选型通过)/i.test(s));
+    return [originalCostSpec(name,other.join('；')), '滤袋精度待确认'].filter(Boolean).join('，');
+  }
+  if (/压力表|压力传感器|压力变送器/.test(name)) return instrumentSpan(value, hasPressureMeasurementRange);
+  if (/温度计|温度表|温度传感器|温度变送器/.test(name)) return instrumentSpan(value, temperatureSpan);
+  return originalCostSpec(name, value);
+}
+
+// Retain the previous rendering for detecting affected cached exports only.
+function originalCostSpec(name, value) {
   if (name === '膜壳') {
     // Only the project formatter uses these qualifiers. Never split a part
     // number that already carries the selected dimensions and pressure.
@@ -49,13 +83,24 @@ export function selectedCostSpec(name, value) {
   return clauses.join('，');
 }
 
+export function instrumentProjectionChanged(ledger) {
+  return (ledger?.entries || []).some(entry =>
+    /(?:压力|温度)(?:表|计|传感器|变送器)/.test(entry.name) &&
+    entry.configuration !== 'excluded' && costListIncludes(entry) &&
+    renderCostSpec(entry, originalCostSpec) !== projectCostSpec(entry));
+}
+
 export function projectCostSpec(entry) {
+  return renderCostSpec(entry, selectedCostSpec);
+}
+
+function renderCostSpec(entry, format) {
   const raw = entry.costSpec ?? entry.model ?? '';
   if (entry.confirmedRowId) return raw;
-  const selected = selectedCostSpec(entry.name, raw);
+  const selected = format(entry.name, raw);
   const declared = entry.inputDeclaration?.model?.trim();
   if (declared && raw.startsWith(declared)) {
-    const normalized = selectedCostSpec(entry.name, declared);
+    const normalized = format(entry.name, declared);
     if (normalized && normalized === declared.split(/[；;，\n]/u).map(s=>s.trim()).join('，') &&
         selected.startsWith(normalized)) {
       return declared + selected.slice(normalized.length);

@@ -43,6 +43,24 @@ export async function addCoilBasisSheet(zip,paths,node,kind){
   zip.file(main,xml);
  }
 }
+// The recovery calculation at F44 stays independent. Show what J37 and J41
+// actually use in the original remarks column, only when all six cells are empty.
+function showBasis(xml,basis,factor,area){
+ if(!['回收率','浓缩倍率'].includes(basis))return xml;
+ const label=basis==='回收率'?'回收率':factor!==null&&factor>=1?'浓缩倍率 '+factor+'倍':'浓缩倍率待确认';
+ const values=['本次设计依据',label,'所需面积 (m²)',null,'理论膜数 (支)',null];
+ const formulas={K39:area,K41:'IF(AND(COUNT(K39,F40)=2,F40>0),K39/F40,"")'};
+ let out=xml;
+ for(const [i,value] of values.entries()){
+  const address='K'+(36+i);
+  const blank=new RegExp('<c r="'+address+'" s="(\\d+)"\\s*/>');
+  if(!blank.test(out))return xml;
+  out=out.replace(blank,(_,style)=>'<c r="'+address+'" s="'+style+'"'+(value===null
+   ?'><f>'+escape(formulas[address])+'</f></c>'
+   :' t="inlineStr"><is><t>'+escape(value)+'</t></is></c>'));
+ }
+ return out;
+}
 // The flow-draft export retains the original sheet set. Keep the selected basis
 // directly in the two existing checking formulas rather than adding a control sheet.
 export async function addCoilBasisInline(zip,paths,node,kind,conditions={}){
@@ -50,6 +68,7 @@ export async function addCoilBasisInline(zip,paths,node,kind,conditions={}){
  const v=node?.values||{},basis=node?.review?.values?.designBasis,factor=number(v.concentrationFactor);
  const area=basis==='回收率'?'F44':basis==='浓缩倍率'&&factor!==null&&factor>=1?`IF(AND(COUNT(C39,C44,F36,C40)=4,C39>=0,C44>=0,F36>0,C40>0),(C39-C39/${factor}+C44)*1000/F36/C40,"")`:'""';
  let xml=await zip.file(main).async('string');xml=patchFormula(xml,'J37',`IF(AND(COUNT(${area},F40,J36)=3,F40>0,J36>0),ROUNDUP((${area})/F40/J36,0),"")`);xml=patchFormula(xml,'J41',`IF(COUNT(J40,${area})=2,J40-(${area}),"")`);
+ xml=showBasis(xml,basis,factor,area);
  // The template's {V1,V2,V3}->{12,12,16} omitted the model/form split and V2=13.
  xml=patchFormula(xml,'L46',coilLoopFormula('$F$39'));
  // Confirmed template defect: the row explicitly says average flux ×4 but omitted ×4.

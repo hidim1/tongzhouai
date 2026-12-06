@@ -1,3 +1,4 @@
+import {countFormula} from './membrane-quantity-cache.mjs';
 import {costListIncludes,projectCostSpec} from './membrane-selected-cost-spec.mjs';
 const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 // Reuse the source sheet's six columns and styles; its material rows are examples.
@@ -22,7 +23,7 @@ export function actualCostSheet(xml,ledger,wrapStyles={}){
   if(entry.configuration==='excluded'||!costListIncludes(entry))continue;
   if(entry.section!==section){section=entry.section;row++;rows.push(clone(group,row,{A:section}));merges.push('A'+row+':F'+row);}
   row++;entry.row=row;entry.exportRow=row;
-  const formula=entry.quantityMode==='module-device-count'&&entry.configuration==='design'?"IF(AND(COUNT('规模计算表'!F34)=1,'规模计算表'!F34>0,MOD('规模计算表'!F34,1)=0),'规模计算表'!F34,\"\")":entry.key==='cost-29'&&entry.configuration==='design'?"'规模计算表'!J39":entry.key==='cost-30'&&entry.configuration==='design'?"'规模计算表'!J38":null;
+  const formula=entry.quantityMode==='module-device-count'&&entry.configuration==='design'?countFormula:entry.key==='cost-29'&&entry.quantityMode!=='confirmed-list'&&entry.configuration==='design'?"'规模计算表'!J39":entry.key==='cost-30'&&entry.quantityMode!=='confirmed-list'&&entry.configuration==='design'?"'规模计算表'!J38":null;
   rows.push(clone(data,row,{A:entry.name,B:projectCostSpec(entry),C:entry.material||'',D:entry.quantity,E:entry.unit,F:entry.brand||''},formula?{D:formula}:{}));
  }
  xml=xml.replace(/<sheetData\b[^>]*>[\s\S]*?<\/sheetData>/,'<sheetData>'+rows.join('')+'</sheetData>').replace(/<dimension\b[^>]*\/>/,'<dimension ref="A1:F'+row+'"/>').replace(/<mergeCells\b[^>]*>[\s\S]*?<\/mergeCells>/,'');

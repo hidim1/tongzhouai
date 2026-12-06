@@ -1,7 +1,22 @@
+import {provisionalPermeateGrade} from './membrane-branch-ratings.mjs';
 import {accessoryCostSpec} from './membrane-accessory-cost-spec.mjs';
 import {coilCaseDesign} from '../shared/membrane-case-design.mjs';
 import {filterHousingReference} from '../shared/membrane-selection-engine.mjs';
 import {contactMaterial} from './membrane-contact-material.mjs';
+
+// A design requirement does not establish the number of independent inlets,
+// their pressure zones, valve sizes, supply scope or installed tags.
+export function addHighPressureProtection(entries,review){
+ const key='extra-high-pressure-inlet-check';
+ if(entries.some(e=>e.key===key))return;
+ const basis='卷式膜研发准则 V2.0 正文第37页第13条：超过40 bar，高压泵前需设单向阀保护低压区。';
+ const status=review.sel_highPressureCheck==='否'?'项目选择未设置，与准则冲突。':review.sel_highPressureCheck==='是'?'项目已声明设置。':'';
+ entries.push({key,row:null,name:'高压泵前止回阀',section:'增压模块',moduleCode:'5',partType:'VR',
+  unit:'台',quantity:null,configuration:'needs-design',declaredDesign:true,quantityMode:'declared-design',
+  quantityBasis:basis,requirementBasis:basis,partIds:[],tags:[],material:'',brand:'',
+  model:status+'按泵前独立管路核对数量、实际通径、反向承压及供货范围。',costSpec:'按设计',
+  specSources:[{source:basis,selectionRule:true}],unitPrice:null,amount:null});
+}
 
 // Record process requirements even when this layout cannot yet be drawn.
 // These rows carry no tag or evidence of installation.
@@ -16,11 +31,11 @@ export function addCoilRequirements(entries,values,review,detail){
   const pipes=detail.pipes.filter(p=>links.includes(p.link)&&p.owner==='我方'&&p.source);
   const materials=contactMaterial({id:role},e,null,pipes,values,true);
   e.material=materials.material;e.materialScope=materials.scope;e.specSources=materials.sources;e.materialIssues=materials.issues;
-  const interfaces=[...new Set(pipes.map(p=>[p.size,p.pressure].filter(Boolean).join(' / ')).filter(Boolean))];
+  const interfaces=[...new Set(pipes.map(p=>[p.size,provisionalPermeateGrade(p)?'承压待确认':p.pressure].filter(Boolean).join(' / ')).filter(Boolean))];
   const connection=interfaces.length===1?'关联管路参考 '+interfaces[0]:interfaces.length>1?'进出口接口分别核对':'';
   e.model=[e.model,spec,connection].filter(Boolean).join('；');
-  const size=[...new Set(pipes.map(p=>p.size).filter(Boolean))],pn=[...new Set(pipes.map(p=>p.pressure).filter(Boolean))];
-  const display=accessoryCostSpec({name,declared:e.inputDeclaration?.model,size:size.length===1?size[0]:'',pressure:pn.length===1?pn[0]:'',reference:true,conflict:size.length>1||pn.length>1});
+  const size=[...new Set(pipes.map(p=>p.size).filter(Boolean))],pn=[...new Set(pipes.filter(p=>!provisionalPermeateGrade(p)).map(p=>p.pressure).filter(Boolean))];
+  const display=accessoryCostSpec({name,declared:e.inputDeclaration?.model,size:size.length===1?size[0]:'',pressure:pn.length===1?pn[0]:'',pendingValvePressure:role==='perCheck',reference:true,conflict:size.length>1||pn.length>1});
   if(display)e.costSpec=display;
   requiredModules.add(code);
   return e;

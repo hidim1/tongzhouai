@@ -133,7 +133,7 @@ export function sourceComponentSpec(c,view,values,reviewedPower){
  if(i.valid&&i.owner==='supplier'&&i.type==='FB'&&i.code==='4'){
   const precision=feedBagPrecision(values.F10,[model,spec].join('；'));
   if(precision){
-   pieces.unshift(precision.requirement);
+   if(precision.appendRequirement)pieces.unshift(precision.requirement);
    ruleSources.push(precision.source);
    if(precision.conflict)issues.push(precision.conflict);
    if(/芯式|滤芯式|篮式|Y型|Y形/i.test(model+' '+spec))issues.push('图示型式与进料袋式过滤器要求不一致，待确认');

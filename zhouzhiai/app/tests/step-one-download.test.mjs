@@ -2,10 +2,16 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {prepareStepOneDownload,startStepOneDownload} from '../src/step-one-download.mjs';
 const url='/api/preview/projects/project-test/step-one/documents/step-export-1234-abcd/download';
 const bytes=new Uint8Array([80,75,3,4,1,2]),mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-test('authenticated Excel download retains the exact response bytes and cleans up only explicitly',async()=>{
- let observed,blob,revoked=false;const file=await prepareStepOneDownload(url,'原格式_开发建议书.xlsx',bytes.length,{fetch:async(u,o)=>{observed={u,o};return new Response(bytes,{headers:{'Content-Type':mime,'Content-Length':String(bytes.length)}});},URL:{createObjectURL:b=>{blob=b;return 'blob:verified';},revokeObjectURL:()=>{revoked=true;}}});
- assert.equal(observed.u,url);assert.equal(observed.o.credentials,'same-origin');assert.equal(observed.o.redirect,'error');assert.deepEqual(new Uint8Array(await blob.arrayBuffer()),bytes);assert.equal(file.name,'原格式_开发建议书.xlsx');assert.equal(revoked,false);
- let appended=false,clicked=false,removed=false;const anchor={click(){assert(appended);clicked=true;},remove(){removed=true;}};startStepOneDownload(file,{createElement:()=>anchor,body:{appendChild:()=>{appended=true;}}});assert(clicked&&removed);assert.equal(anchor.download,file.name);file.dispose();assert(revoked);
+test('authenticated Excel download validates bytes and uses the same versioned server URL for browser retries',async()=>{
+ let observed,clicked=false,removed=false;
+ const file=await prepareStepOneDownload(url,'原格式_开发建议书.xlsx',bytes.length,{fetch:async(u,o)=>{
+  observed={u,o};return new Response(bytes,{headers:{'Content-Type':mime,'Content-Length':String(bytes.length)}});
+ }});
+ assert.equal(observed.u,url);assert.equal(observed.o.credentials,'same-origin');assert.equal(observed.o.redirect,'error');
+ assert.equal(file.url,url);assert.equal(file.size,bytes.length);assert.equal(file.name,'原格式_开发建议书.xlsx');
+ const anchor={click(){clicked=true},remove(){removed=true}};
+ startStepOneDownload(file,{createElement:t=>{assert.equal(t,'a');return anchor},body:{appendChild:a=>assert.equal(a,anchor)}});
+ assert(clicked&&removed);assert.equal(anchor.href,url);assert.equal(anchor.download,file.name);file.dispose();
 });
 test('login failure, HTML, truncated transfer and foreign URLs do not become XLSX downloads',async()=>{
  let allocated=0;const URL={createObjectURL:()=>{allocated++;},revokeObjectURL(){}};

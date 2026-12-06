@@ -1,10 +1,13 @@
+import {standardPumpKeys,standardProposals} from './membrane-standard-design.mjs';
+import {upstreamHeadKeys} from './membrane-pressure-duty.mjs';
 import {pumpPortForLink} from './membrane-pump-ports.mjs';
 import sizingBasis from './membrane-known-basis.json' with {type:'json'};
 import {coilCaseDesign} from './membrane-case-design.mjs';
 import {coilModelSelection,shellFlowRating} from './membrane-coil-selection.mjs';
 import {pipeBasis,pipeLinks,wallLookup,pipeDutyReview,normalizePiping} from './membrane-piping.mjs';
-export const CASE_WORKFLOW_REVISION='case-workflow-20261118-v5-pressure-ratings';
-export const caseLinkedKeys=['twofoldFlux','cores','shells','loopGroups','shellsA','groupsA','shellsB','groupsB','loopFlowA','pump0Flow','pump1Flow','pump3Flow','pump3Head','pump4Flow','pump4Head','pump5Flow','pump1Head','pump0Count','pump1Count','pump2Count','pump5Count','bom11Model'];
+export const CASE_WORKFLOW_REVISION='case-workflow-20261204-v6-no-loop-head';
+const baseLinks=['twofoldFlux','cores','shells','loopGroups','shellsA','groupsA','shellsB','groupsB','loopFlowA','pump0Flow','pump1Flow','pump3Flow','pump3Head','pump4Flow','pump4Head','pump5Flow','pump1Head','pump0Count','pump1Count','pump2Count','pump5Count','bom11Model'];
+export const caseLinkedKeys=[...new Set([...baseLinks,...standardPumpKeys])];
 const num=x=>typeof x==='string'&&x.trim()!==''&&Number.isFinite(Number(x))?Number(x):null;
 const ceil1=x=>Number.isFinite(x)?String(Math.ceil((x-1e-9)*10)/10):null;
 const present=x=>typeof x==='string'&&x.trim()!=='';
@@ -41,9 +44,20 @@ export function missingArrangementValues(node){
  const review=node.review||{},values=review.values||{};
  return Object.fromEntries(Object.entries(confirmedArrangementValues(values,review.caseLinks)).filter(([key])=>!present(values[key])));
 }
-export function deriveCaseWorkflow(values={},review={},linked=[],lab=null){
+export function deriveCaseWorkflow(values={},review={},linked=[],lab=null,standardName=null){
  const r={...review},auto=new Set(linked);for(const k of auto)if(caseLinkedKeys.includes(k)&&(k!=='twofoldFlux'||lab!==null))delete r[k];
- const proposals={},sources={},pending=[],conflicts=[];const offer=(key,value,source)=>{if(value===null||value===undefined)return;const v=typeof value==='number'?ceil1(value):value;proposals[key]=v;sources[key]=source;if(!present(r[key]))r[key]=v;};
+ const standard=standardProposals(values,r,standardName);
+ const proposals={},sources={},pending=[],conflicts=[];
+ if(standard){
+  for(const [key,value] of Object.entries(standard.values)){
+   proposals[key]=String(value);sources[key]=standard.source;
+   if(!present(r[key]))r[key]=String(value);
+  }
+  if(standard.pending.length)pending.push('部分泵已有独立参数或版本冲突，需按项目核对。');
+ }
+ const offer=(key,value,source)=>{if(standard?.values[key]!==undefined)return;
+  if(standard&&key.startsWith('pump')&&standard.pending.includes(key.slice(0,5)))return;
+  if(value===null||value===undefined)return;const v=typeof value==='number'?ceil1(value):value;proposals[key]=v;sources[key]=source;if(!present(r[key]))r[key]=v;};
  if(lab?.twofold!=null)offer('twofoldFlux',String(lab.twofold),'实操案例：取本模块对应实验中浓缩两倍点的通量');
  const intro=values.processRequirement||'';
  const pressure=num(values.F14),model=coilModelSelection(values.F10),app=review.selectionApplication,industrial=app==='工业物料',batch=values.C8==='批次式',noLoop=review.sel_operationProfile==='批次停机清洗无内循环';
@@ -58,10 +72,10 @@ export function deriveCaseWorkflow(values={},review={},linked=[],lab=null){
  let calc=coilCaseDesign(values,r);if(!arrangement.shells&&calc.requiredShells!==null)offer('shells',calc.requiredShells,'实操案例：理论膜数量÷每壳装芯数，严格向上取整');
  const firstCompatible=(!present(r.groupsA)||num(r.groupsA)===1)&&(!present(r.shellsA)||num(r.shellsA)===num(r.shells));
  if(single&&num(r.shells)>0&&!secondArrangement&&firstCompatible){offer('loopGroups',1,'实操案例批次式单组内循环');offer('shellsA',num(r.shells),'本模块已选膜壳全部进入单组内循环');offer('groupsA',1,'实操案例批次单组');offer('shellsB',0,'本项目采用单组排列，不另增第二排列');offer('groupsB',0,'本项目采用单组排列，不另增第二排列');}
- else if(batch&&!present(r.loopGroups))pending.push('循环分组未明确为单组；不套用案例分组');
+ else if(batch&&!noLoop&&!present(r.loopGroups))pending.push('循环分组未明确为单组；不套用案例分组');
  else if(values.C8==='连续式')pending.push('连续式分组须依据倍数点通量模拟，本次不从批次案例代入');
  const rating=shellFlowRating(values.F10,r);
- if(arrangement.loopFlowA){
+ if(!noLoop&&arrangement.loopFlowA){
   offer('loopFlowA',arrangement.loopFlowA,'排列一已填单泵设计流量 ÷ 单组并联膜壳数；作为项目设计流量');
  }else if(!noLoop&&industrial&&rating)offer('loopFlowA',rating.recommended,model.source.flow+'；本模块膜结构及流道对应的推荐值');
  calc=coilCaseDesign(values,r);if(single&&!secondArrangement&&firstCompatible&&num(r.shellsA)>0&&num(r.loopFlowA)>0)offer('pump3Flow',num(r.shellsA)*num(r.loopFlowA),'实操案例：单壳推荐流量×单组并联膜壳数');
@@ -84,34 +98,58 @@ export function deriveCaseWorkflow(values={},review={},linked=[],lab=null){
  offer('pump1Count',qty(/([1-9]\d*)台增压泵/),'本模块工艺说明明确的增压泵设计数量');
  if(/不(?:另)?配(?:置)?第二台增压泵/.test(intro))offer('pump2Count',0,'本模块工艺说明明确不另配第二台增压泵');
  if(shared)offer('pump5Count',0,'模块已选择不配置独立CIP泵，说明明确进料泵兼清洗');
- const dutyPressure=num(review.casePumpPressure),rho=num(review.density),feedHead=num(r.pump0Head),loopHead=num(r.pump3Head);
- if(dutyPressure>0&&rho>0&&feedHead!==null&&loopHead!==null&&present(review.casePumpPressureSource)){
+ let requiredBoostHead=null;
+ const dutyPressure=num(review.casePumpPressure),rho=num(review.density),feedHead=num(r.pump0Head);
+ // 准则正文1–2页的无内循环路径不经过循环泵。只在扬程平衡中省去该项，不填一台零扬程泵。
+ const activeLoop=noLoop&&(confirmedSingleLoop(intro)||['loopGroups','groupsA','groupsB','shellsA','shellsB','pump3Count','pump4Count'].some(k=>num(r[k])>0));
+ const incompatible=noLoop&&(!batch||values.C9!=='停机 CIP'||activeLoop||num(r.pump0Count)===0);
+ const loopHead=noLoop?0:num(r.pump3Head);
+ const overPressure=pressure!==null&&dutyPressure>pressure;
+ if(overPressure)conflicts.push('选泵工况压力超过设计最高压力');
+ if(activeLoop)conflicts.push('无内循环模式与工艺说明、循环排列或循环泵数量冲突，请核对本模块配置');
+ if(noLoop&&!activeLoop&&['pump3Head','pump4Head'].some(k=>num(r[k])>0))pending.push('无内循环模式下，已填循环泵扬程不参与增压段计算，请核对原填写值');
+ if(!incompatible&&!overPressure&&dutyPressure>0&&rho>0&&feedHead>0&&(noLoop||loopHead>0)&&present(review.casePumpPressureSource)){
   const head=dutyPressure*100000/(rho*9.80665)-feedHead-loopHead;
-  if(head>0)offer('pump1Head',head,'准则正文6页：明确选泵工况压力换算总扬程，减进料和循环泵扬程；不是按系统最高耐压推实际运行点');else conflicts.push('选泵工况压力的总扬程不足以分配给进料、循环及增压泵');
-  if(pressure!==null&&dutyPressure>pressure)conflicts.push('选泵工况压力超过设计最高压力');
- }else pending.push('增压泵扬程：需明确选泵工况压力及依据、密度和进料泵扬程；不由设计最高压力猜运行工况');
+  if(head>0){
+   requiredBoostHead=Number(ceil1(head));
+   if(num(r.pump2Count)>0||num(r.pump1Count)>1||standard)pending.push('增压段所需总扬程 '+requiredBoostHead+' m，各台分配按串并联配置核对。');
+   else if(num(r.pump1Count)===0||(noLoop&&(num(r.pump1Count)!==1||num(r.pump2Count)!==0)))pending.push('增压段所需总扬程 '+requiredBoostHead+' m，核对增压泵配置后再分配。');
+   else offer('pump1Head',head,noLoop?'准则正文1、2、6页，批次停机清洗无内循环。选泵工况压力换算总扬程后仅扣除进料泵扬程。':'准则正文6页：明确选泵工况压力换算总扬程，减进料和循环泵扬程；不是按系统最高耐压推实际运行点');
+  }else conflicts.push('选泵工况压力的总扬程不足以分配给进料、循环及增压泵');
+ }else if(incompatible)pending.push('请核对批次运行、停机清洗、进料泵和无内循环配置后再计算增压段扬程');
+ else if(!overPressure)pending.push('增压泵扬程需明确选泵工况压力及依据、密度、进料泵扬程'+(noLoop?'':'和循环泵扬程'));
  if(model.filterMicron&&num(r.pump0Flow)>0&&clean!==null){const bags=Math.max(Math.ceil(num(r.pump0Flow)/20),Math.ceil(clean/30));if(bags<=6)offer('bom11Model','单袋式；滤袋'+model.filterMicron+'μm','准则正文9页：物料20m³/h/袋、清洗30m³/h/袋，≤6袋采用单袋式，精度按膜流道');else pending.push('超过6袋：多袋壳结构和装袋数待确定');}
  for(const[key,value]of Object.entries(proposals))if(present(review[key])&&!auto.has(key)&&review[key]!==value&&['pump0Flow','pump1Flow','pump3Flow'].includes(key)&&num(review[key])<Number(value))conflicts.push(key+'已填流量低于本次规则计算需求'+value+'m³/h');
  calc=coilCaseDesign(values,r);
- return{revision:CASE_WORKFLOW_REVISION,proposals,sources,values:r,caseDesign:calc,pending,conflicts,engineeringApproved:false};
+ return{revision:CASE_WORKFLOW_REVISION,proposals,sources,values:r,caseDesign:calc,pending,conflicts,requiredBoostHead,engineeringApproved:false};
 }
 // Saved automatic links are engineering provenance. Recompute only those
 // explicitly linked keys; a manual edit removes its link in the existing UI.
 export function caseLinkKeys(value){return Array.isArray(value)?[...new Set(value.filter(k=>typeof k==='string'&&caseLinkedKeys.includes(k)))].sort():[];}
 export function resolveCaseReview(values,review={},lab={}){
- const links=caseLinkKeys(review?.caseLinks);if(!links.length)return review;
- const plan=deriveCaseWorkflow(values,review.values||{},links,lab),resolved={...review.values};
+ const links=caseLinkKeys(review?.caseLinks);
+ if(review?.standardName&&!standardProposals(values,Object.fromEntries(Object.entries(review.values||{}).filter(([k])=>!links.includes(k))),review.standardName)){
+  review={...review};delete review.standardName;
+ }
+ if(!links.length)return review;
+ const plan=deriveCaseWorkflow(values,review.values||{},links,lab,review.standardName),resolved={...review.values};
  for(const key of links)if(plan.proposals[key]!==undefined)resolved[key]=plan.proposals[key];else delete resolved[key];
  return {...review,caseLinks:links,values:resolved};
 }
 // Resolved series/pressure levels enter exact wall-table selection.
 // Existing project segments, supplied boundaries and measured quantities are never replaced.
-export function casePipePlan(values={},review={},allowCipSupply=true){
+export function casePipePlan(values={},review={},allowCipSupply=true,context={}){
  const series=review.casePipeSeries,pn=review.casePipePressure,choice=review.designBasis,feed=num(review.pump0Flow),loop=num(review.pump3Flow),hours=num(values.C11),total=num(values.C10),recovery=num(values.C12),factor=num(values.concentrationFactor),water=num(values.C15);
  const product=hours>0?(choice==='回收率'&&total!==null&&recovery!==null?total*recovery/100/hours:choice==='浓缩倍率'&&total!==null&&factor>=1&&water!==null?(total-total/factor+water)/hours:null):null;
  const original=normalizePiping(review.pipeDetails),pipes=[...original.pipes],changes=[],pending=[];
  if(!['DN','英制卫生管'].includes(series)||!pn||!num(values.F14)||Number(pn.slice(2))<num(values.F14))return{pipes:original,changes,pending:['请明确尺寸系列及不低于本模块设计压力的管路压力等级；不跨系列或提高PN代选']};
- const specs=[['feed-pump','J',feed,values.F23],['booster-in','J',feed,values.F23],['booster__loopMix','J',feed,values.F24],['membrane-in','L',loop,values.F24],['loop-return','L',loop,values.F24],['perHeader__perCheck','K',product,values.F25],['perCheck__perSelector','K',product,values.F25],['perSelector__perProduct','K',product,values.F25]];
+ // Use the same confirmed route as the pressure balance and CAD. Do not
+ // transfer lengths or fittings between the old single outlet and two new legs.
+ const upstream=upstreamHeadKeys(review,context);
+ const outlets=!upstream?[]:upstream.length===3?['booster__booster2','booster2__loopMix']:['booster__loopMix'];
+ if(!upstream)pending.push('增压泵连接方式或流量待核对，未自动添加出口管段。');
+ if(pipes.some(p=>['booster__loopMix','booster__booster2','booster2__loopMix'].includes(p.link)&&!outlets.includes(p.link)))pending.push('已保留原增压出口管段，连接位置与当前流程不一致，请核对。');
+ const specs=[['feed-pump','J',feed,values.F23],['booster-in','J',feed,values.F23],...outlets.map(link=>[link,'J',feed,values.F24]),['membrane-in','L',loop,values.F24],['loop-return','L',loop,values.F24],['perHeader__perCheck','K',product,values.F25],['perCheck__perSelector','K',product,values.F25],['perSelector__perProduct','K',product,values.F25]];
  if(values.C9==='停机 CIP'&&values.C25==='需要'&&values.C24==='不需要'&&sharedFeedCleaningEvidence(values.processRequirement).confirmed){
   const cip=num(review.cipFlow);
   // Return branches are sized only on their own declared pressure level.
@@ -145,11 +183,11 @@ export function casePipePlan(values={},review={},allowCipSupply=true){
 }
 
 // Recompute only untouched automatic rows. Any manual edit releases the row from linking.
-export function refreshCasePipes(values,review,previous=[],allowCipSupply=true){
+export function refreshCasePipes(values,review,previous=[],allowCipSupply=true,context={}){
  const original=normalizePiping(review.pipeDetails),same=(a,b)=>JSON.stringify(normalizePiping({version:1,pipes:[a],interfaces:[]}).pipes[0])===JSON.stringify(normalizePiping({version:1,pipes:[b],interfaces:[]}).pipes[0]);
  const linked=original.pipes.filter(p=>previous.some(old=>old.id===p.id&&same(p,old)));
  const retained=original.pipes.filter(p=>!linked.includes(p));
- const plan=casePipePlan(values,{...review,pipeDetails:JSON.stringify({...original,pipes:retained})},allowCipSupply);
+ const plan=casePipePlan(values,{...review,pipeDetails:JSON.stringify({...original,pipes:retained})},allowCipSupply,context);
  for(const row of plan.pipes.pipes){const old=linked.find(p=>p.link===row.link);if(old)row.id=old.id;}
  // IDs reused for old rows must not collide with newly allocated IDs.
  const ids=new Set();for(const row of plan.pipes.pipes){if(ids.has(row.id)){let n=1;while(ids.has('case'+String(n).padStart(2,'0'))||plan.pipes.pipes.some(p=>p!==row&&p.id==='case'+String(n).padStart(2,'0')))n++;row.id='case'+String(n).padStart(2,'0');}ids.add(row.id);}
@@ -161,7 +199,7 @@ export function refreshCasePipes(values,review,previous=[],allowCipSupply=true){
 // table and a sufficient existing pressure-table row. Never extrapolate a wall
 // thickness or cross size families; an inferred PN is a reference, not approval.
 // Explicit settings and manually edited segments always take precedence.
-export function resolveCasePipes(values={},review={},previous=[],notes={},autoEnabled=false){
+export function resolveCasePipes(values={},review={},previous=[],notes={},autoEnabled=false,context={}){
  const settings={...review},derived=[],missing=[];
  const existing=normalizePiping(review.pipeDetails);
  // Older UI versions saved pipeDetails but dropped the automatic snapshots.
@@ -169,7 +207,7 @@ export function resolveCasePipes(values={},review={},previous=[],notes={},autoEn
  // Measurements, manual edits, imported rows and unmatched legacy rows remain
  // untouched. Do not trust a marker alone to overwrite someone's pipe record.
  if(existing.pipes.length&&!previous.length&&existing.pipes.some(p=>p.source.startsWith('自动参考选径；'))){
-  const expected=resolveCasePipes(values,{...review,pipeDetails:JSON.stringify({...existing,pipes:[]})},[],notes);
+  const expected=resolveCasePipes(values,{...review,pipeDetails:JSON.stringify({...existing,pipes:[]})},[],notes,false,context);
   const same=(a,b)=>JSON.stringify(normalizePiping({pipes:[{...a,id:'compare'}],interfaces:[]}).pipes[0])===JSON.stringify(normalizePiping({pipes:[{...b,id:'compare'}],interfaces:[]}).pipes[0]);
   previous=existing.pipes.filter(p=>p.source.startsWith('自动参考选径；')&&expected.generated.some(g=>same(p,g)));
  }
@@ -192,7 +230,7 @@ export function resolveCasePipes(values={},review={},previous=[],notes={},autoEn
   const match=raw.match(/^(?:(?:SUS|SS|不锈钢)\s*)?(304|316L?)$/i);
   materialValues[key]=match?match[1].toUpperCase():raw;
  }
- const plan=refreshCasePipes(materialValues,settings,previous,present(review.casePipePressure));
+ const plan=refreshCasePipes(materialValues,settings,previous,present(review.casePipePressure),context);
  const unsupported=plan.generated.filter(pipe=>!['304','316','316L'].includes(pipe.material));
  for(const pipe of unsupported)missing.push(pipe.link+'缺少该材质对应的壁厚适用依据，不套用金属管表');
  plan.pipes.pipes=plan.pipes.pipes.filter(pipe=>!unsupported.includes(pipe));plan.generated=plan.generated.filter(pipe=>!unsupported.includes(pipe));

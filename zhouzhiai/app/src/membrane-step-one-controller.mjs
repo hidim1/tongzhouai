@@ -1,3 +1,7 @@
+import {networkEditor} from './membrane-network-editor.mjs';
+import {unusedBalanceInput} from '../shared/membrane-step-one.mjs';
+import {compareStandard} from '../shared/membrane-standard-design.mjs';
+import {syncProductArea,productCheck} from '../shared/membrane-research.mjs';
 import {deriveCaseWorkflow,caseLinkedKeys,refreshCasePipes,resolveCasePipes} from '../shared/membrane-case-workflow.mjs';
 import {mountCaseWorkflowPanel} from './membrane-case-workflow-panel.mjs';
 import {coilCaseDesign,projectFluxBasis} from '../shared/membrane-case-design.mjs';
@@ -147,6 +151,7 @@ function createProcessRoutes(root,saved,fields,globalValues,globalNotes,legacyRe
  const ids=new Set();
  function cleanNode(m={}){let id=/^route-[a-f0-9-]{36}$/.test(m.id)&&!ids.has(m.id)?m.id:uid();ids.add(id);return{id,type:acceptedModuleTypes.includes(m.type)?m.type:'',values:{...(!m.id?Object.fromEntries(moduleScopedFields.map(f=>[f.cell,''])):{}),...cleanStrings(m.values)},notes:cleanStrings(m.notes),review:m.review&&typeof m.review==='object'?m.review:{},drafts:m.drafts&&typeof m.drafts==='object'?m.drafts:{}};}
  const previous=Array.isArray(saved?.nodes)?saved.nodes:Array.isArray(saved?.sets)?saved.sets.flatMap(s=>(s.modules||[]).filter(m=>m.active!==false)):[];
+ const network=structuredClone(saved?.network||{groups:[],links:[],assets:[]});
  const nodes=previous.slice(0,100).map(cleanNode),removed=[];
  const routeRoot=root.querySelector('#m-routes'),parameterRoot=root.querySelector('#m-module-parameters');
  const cards=new Map(),routeViews=new Map();let renderedCount=-1,validCount=0;
@@ -163,7 +168,7 @@ function createProcessRoutes(root,saved,fields,globalValues,globalNotes,legacyRe
   if(f.textarea)label.append(input);else{const control=make('div','m-control');control.append(input);if(f.unit)control.append(make('span','m-unit',f.unit));label.append(control);}
   if(f.hint)label.append(make('small','',f.hint));
   const view={f,input,...(!f.auto?error(input.id,label,input,f.label):{})};views.set(f.cell,view);
-  if(!f.auto){input.addEventListener('input',()=>{m.values[f.cell]=input.value;onChange();});input.addEventListener('blur',()=>{if(f.type==='number'&&input.value!==''&&Number.isFinite(Number(input.value))){if(!f.preservePrecision)input.value=String(Math.round((Number(input.value)+Number.EPSILON)*10)/10);m.values[f.cell]=input.value;}onChange();});}
+  if(!f.auto){input.addEventListener('input',()=>{if(f.cell==='F11'&&m.review)delete m.review.productArea;m.values[f.cell]=input.value;onChange();});input.addEventListener('blur',()=>{if(f.type==='number'&&input.value!==''&&Number.isFinite(Number(input.value))){if(!f.preservePrecision)input.value=String(Math.round((Number(input.value)+Number.EPSILON)*10)/10);m.values[f.cell]=input.value;}onChange();});}
   return label;
  }
  const extraFields=[{cell:'deviceCount',label:'台数',type:'number',unit:'台',step:.1,min:.1,required:true},
@@ -264,8 +269,9 @@ function createProcessRoutes(root,saved,fields,globalValues,globalNotes,legacyRe
   card.append(make('p','m-module-source-note',profile.boundary));
   const views=new Map(),specs=[{...extraFields[0],section:'设计输入',integer:true,precision:0},...profile.fields,...profile.outputs];
   const groups=new Map();
-  for(const source of specs){const f={...source,required:false,completionRequired:!source.auto,optional:true,preservePrecision:true};if(!groups.has(f.section)){const group=make('section','m-public-field-group');group.append(make('h4','',f.section));const grid=make('div','m-fields');group.append(grid);card.append(group);groups.set(f.section,grid);}groups.get(f.section).append(inputField(f,m,card,views));}
+  for(const source of specs){const f={...source,required:false,completionRequired:!source.auto&&!source.researchOptional,optional:true,preservePrecision:true};if(!groups.has(f.section)){const group=make('section','m-public-field-group');group.append(make('h4','',f.section));const grid=make('div','m-fields');group.append(grid);card.append(group);groups.set(f.section,grid);}groups.get(f.section).append(inputField(f,m,card,views));}
   const status=make('p','m-public-check-status');status.setAttribute('role','status');status.hidden=true;card.append(status);
+  const supplyNote=make('p','m-small');supplyNote.hidden=true;card.append(supplyNote);
   const refs=make('details','m-public-references');refs.append(make('summary','','公开参考与计算前提'));
   refs.append(make('p','m-module-source-note',profile.basis));
   const list=make('ul');for(const key of profile.sources){const s=PUBLIC_MODULE_CATALOG.sources[key],li=make('li'),a=make('a','',s.title);a.href=s.url;a.target='_blank';a.rel='noopener noreferrer';li.append(a,make('p','',s.scope));list.append(li);}refs.append(list);
@@ -273,8 +279,21 @@ function createProcessRoutes(root,saved,fields,globalValues,globalNotes,legacyRe
   const materials=mountModuleConditions(card,m,globalValues,globalNotes,onChange,()=>sequenceName(m));
   const guideline=mountGuidelinePanel(card,m,()=>moduleConditions(m,globalValues,globalNotes),onChange);
   const parameterReview=createParameterReview(card,title,m,views,refs,status);
- const controller={card,m,views,update(){title.querySelector('h3').textContent=sequenceName(m);const result=calculatePublicModule(profile.kind,m.values);for(const [key,view]of views)if(view.f.auto){const v=result.outputs[key.slice(4)];view.input.value=v===null||v===undefined?'':v.toFixed(view.f.precision??1);}status.hidden=!result.warnings.length;status.textContent=result.warnings.join(' ');status.classList.toggle('is-warning',!!result.warnings.length);parameterReview.update();guideline.update();},issues(){
+ const controller={card,m,views,update(){title.querySelector('h3').textContent=sequenceName(m);const result=calculatePublicModule(profile.kind,m.values);
+   const supply=result.supply;
+   supplyNote.hidden=!supply;
+   if(supply){
+    const pump=supply.flows?Object.entries(supply.flows).map(([name,row])=>name+' '+row.join(' / ')).join('，')+' m³/h（设计 / 推荐 / 最低）':'该膜对数的泵流量待确认';
+    const perPump=supply.hydraulics.perPump.map(x=>x.medium+'单泵（'+x.count+' 堆）'+[x.design,x.recommended,x.minimum].join(' / ')+' m³/h').join('，');
+    const current=result.outputs.current;
+    const pending=supply.ratedKw===null||supply.densityStatus==='missing';
+    const currentLabel=pending?'，按输入计算电流 ':'，设计电流 ';
+    const limitNote=supply.densityStatus==='missing'?'，实测允许上限待确认':'';
+    supplyNote.textContent=supply.source+' · 每堆电源选型'+(pending?'待复核，准则计算 ':' ')+supply.voltage+' V'+(current==null?'':currentLabel+Number(current.toFixed(3))+' A')+(supply.ratedKw===null?'，选型功率待确认':'，折算 '+Number(supply.ratedKw.toFixed(3))+' kW')+limitNote+'。'+supply.hydraulics.scope+pump+(perPump?'。'+perPump:'');
+   }
+   for(const [key,view]of views)if(view.f.auto){const v=result.outputs[key.slice(4)];view.input.value=v===null||v===undefined?'':v.toFixed(view.f.precision??1);}status.hidden=!result.warnings.length;status.textContent=result.warnings.join(' ');status.classList.toggle('is-warning',!!result.warnings.length);parameterReview.update();guideline.update();},issues(){
    const issues=[];for(const [key,view]of views){if(view.f.auto)continue;const value=m.values[key]||'';let message='';
+    if(!value.trim()&&view.f.researchOptional)continue;
     if(!value.trim())message='请填写'+view.label;
     else if(view.f.type==='number'){const n=Number(value);if(!Number.isFinite(n)||view.input.validity.badInput)message='请输入有效数值';else if(view.f.integer&&!Number.isInteger(n))message='数量请填写整数';else if(view.f.min!==undefined&&n<view.f.min)message='数值不能小于 '+view.f.min;else if(view.f.max!==undefined&&n>view.f.max)message='数值不能大于 '+view.f.max;}
     if(message)issues.push({...view,message:sequenceName(m)+'：'+message,page:'process'});
@@ -318,14 +337,25 @@ function createProcessRoutes(root,saved,fields,globalValues,globalNotes,legacyRe
   const materials=mountModuleConditions(scope,m,globalValues,globalNotes,onChange,()=>sequenceName(m));
   m.review.values||={};let review=null;if(coils.has(m.type))review=createDesignReview(scope,m.review,()=>{m.review={...m.review,...review.save()};onChange();},m.id+'-',true);
   const guideline=mountGuidelinePanel(scope,m,()=>moduleConditions(m,globalValues,globalNotes),onChange,row=>{const field=views.get('F10');if(field)field.input.value=row.model;if(row.area!==undefined&&views.get('F11'))views.get('F11').input.value=String(row.area);});
+  const productNote=make('small','m-small');
+  if(m.type==='卷式纳滤')views.get('F11').input.closest('label').append(productNote);
   const parameterReview=coils.has(m.type)?null:createParameterReview(scope,heading,m,views,null,null);
   function computed(){const v=m.values,feed=number(v,'C10'),hours=number(v,'C11'),flux=number(v,'F7'),element=number(v,'F11'),percent=number(v,'C12'),factor=number(v,'concentrationFactor'),water=number(v,'C15');
    const C16=nonnegative(feed)&&nonnegative(percent)&&percent<=100?feed*percent/100:null,C13=C16===null?null:feed-C16,F15=finite(C16)&&positive(flux)&&positive(hours)?C16*1000/flux/hours:null;
    const factorConcentrate=nonnegative(feed)&&factor!==null&&factor>=1?feed/factor:null,factorFiltrate=finite(factorConcentrate)&&nonnegative(water)?feed-factorConcentrate+water:null,factorArea=finite(factorFiltrate)&&positive(flux)&&positive(hours)?factorFiltrate*1000/flux/hours:null;
    return {C16,C13,F15,F16:divide(F15,element),C14:divide(water,C13),factorConcentrate,factorFiltrate,factorArea,factorCount:divide(factorArea,element),factorWaterRatio:divide(water,factorConcentrate)};}
-  const controller={card,m,views,saveReview(){return review?{...m.review,...review.save()}:m.review;},update(){title.querySelector('h3').textContent=sequenceName(m);const calc=computed(),conditions=moduleConditions(m,globalValues,globalNotes);for(const [k,v]of views)if(v.f.auto)v.input.value=finite(calc[k])?calc[k].toFixed(1):'';review?.update({computed:calc,moduleType:m.type,lab:projectFluxBasis({values:globalValues,points,processRoutes:{nodes}},m),values:{...globalValues,...m.values,...conditions.values},notes:{...globalNotes,...m.notes,...conditions.notes}});parameterReview?.update();guideline.update();},issues(){const out=[];for(const [key,view]of views){if(view.f.auto)continue;const value=key.startsWith('note:')?m.notes[key.slice(5)]||'':m.values[key]||'';let message='';
+  const controller={card,m,views,saveReview(){return review?{...m.review,...review.save()}:m.review;},update(){title.querySelector('h3').textContent=sequenceName(m);if(m.type==='卷式纳滤'){
+   syncProductArea(m);
+   const field=views.get('F11').input;
+   if(field.value!==(m.values.F11||'')&&document.activeElement!==field)field.value=m.values.F11||'';
+   const item=productCheck(m.values);
+   productNote.textContent=item?[item.source,...item.messages,...item.conflicts].join(' · '):'';
+   productNote.style.color=item?.conflicts.length?'#b42318':'';
+   productNote.style.fontWeight=item?.conflicts.length?'700':'';
+  }
+  const calc=computed(),conditions=moduleConditions(m,globalValues,globalNotes);for(const [k,v]of views)if(v.f.auto)v.input.value=finite(calc[k])?calc[k].toFixed(1):'';review?.update({computed:calc,moduleType:m.type,lab:projectFluxBasis({values:globalValues,points,processRoutes:{nodes}},m),values:{...globalValues,...m.values,...conditions.values},notes:{...globalNotes,...m.notes,...conditions.notes}});parameterReview?.update();guideline.update();},issues(){const out=[];for(const [key,view]of views){if(view.f.auto)continue;const value=key.startsWith('note:')?m.notes[key.slice(5)]||'':m.values[key]||'';let message='';
    if(key.startsWith('note:')){if(m.values[key.slice(5)]==='其他'&&!value.trim())message='请填写“其他”的具体内容';}
-   else if((view.f.completionRequired||view.f.options&&!view.f.optional)&&!value.trim())message='请'+(view.f.options?'勾选':'填写')+view.label;
+   else if(!unusedBalanceInput(m,key)&&(view.f.completionRequired||view.f.options&&!view.f.optional)&&!value.trim())message='请'+(view.f.options?'勾选':'填写')+view.label;
    else if(view.f.type==='number'&&value.trim()){const n=Number(value);if(!Number.isFinite(n)||view.input.validity.badInput)message='请输入有效数值';else if(view.f.min!==undefined&&n<view.f.min)message='数值不能小于 '+view.f.min;else if(view.f.max!==undefined&&n>view.f.max)message='数值不能大于 '+view.f.max;}
    if(message)out.push({...view,message:sequenceName(m)+'：'+message,page:'process'});
   }return [...out,...materials.issues()];}};cards.set(m.id,controller);return controller;
@@ -360,18 +390,34 @@ function createProcessRoutes(root,saved,fields,globalValues,globalNotes,legacyRe
   if(validCount)routeRoot.append(line);else routeRoot.append(make('p','m-route-empty','请先填写套数，或点击“添加流程”，再为每个节点选择工艺模块。'));
   const actions=make('div','m-flow-toolbar'),add=make('button','m-back','＋ 添加流程');add.type='button';add.disabled=validCount>=100;add.addEventListener('click',()=>setCount(validCount+1));actions.append(add);
   if(removed.length){const undo=make('button','m-back','撤销删除');undo.type='button';undo.addEventListener('click',()=>{const last=removed.pop();nodes.splice(Math.min(last.index,validCount),0,last.node);setCount(validCount+1);});actions.append(undo);}
-  actions.append(make('small','m-route-help','添加或删除流程会同步更新套数；箭头表示从左到右的处理顺序。'));routeRoot.append(actions);
+  actions.append(make('small','m-route-help','添加或删除流程会同步更新套数；多路线及共用系统可在下方配置。'));routeRoot.append(actions);const arrange=()=>{
+   const items=new Map([...line.querySelectorAll('.m-flow-node')].map(item=>[item.dataset.moduleId,item]));
+   const lanes=new Map();
+   for(const m of nodes.slice(0,validCount)){
+    const g=network.groups.find(g=>g.id===m.id),name=g?.route?.trim()||'路线一';
+    if(!lanes.has(name))lanes.set(name,[]);
+    const item=items.get(m.id);item.querySelector('.m-flow-label').textContent='流程 '+(nodes.indexOf(m)+1)+(!m.type&&g?.custom?' · '+g.custom:'');
+    lanes.get(name).push(item);
+   }
+   line.replaceChildren();
+   for(const [name,items] of lanes){
+    if(lanes.size>1||name!=='路线一')line.append(make('strong','mn-lane',name));
+    const list=make('ol','m-flow-chain');list.append(...items);line.append(list);
+   }
+  };
+  if(validCount)arrange();
+  networkEditor(routeRoot,network,nodes.slice(0,validCount),()=>{if(validCount)arrange();onChange()});
  }
  function syncCards(){
   const shown=[];for(let i=0;i<validCount;i++){const m=nodes[i];if(!acceptedModuleTypes.includes(m.type))continue;let c=cards.get(m.id);if(!c)c=makeCard(m);shown.push(c);}
   const wanted=new Set(shown.map(c=>c.m.id));for(const c of cards.values())if(!wanted.has(c.m.id))c.card.remove();
   let empty=parameterRoot.querySelector('.m-route-empty');if(shown.length)empty?.remove();else if(!empty)parameterRoot.append(make('p','m-route-empty','请先在首个模块的流程图中选择工艺模块，每个已选节点对应一份工艺设计参数。'));
   shown.forEach((c,i)=>{if(parameterRoot.children[i]!==c.card)parameterRoot.insertBefore(c.card,parameterRoot.children[i]||null);c.update();});
-  root.querySelector('#m-route-count').textContent=validCount+' 个流程节点 · 已选 '+shown.length+' 个工艺模块';
+  root.querySelector('#m-route-count').textContent=validCount+' 个流程节点 · 已选 '+(shown.length+nodes.slice(0,validCount).filter(n=>!n.type&&network.groups.some(g=>g.id===n.id&&g.custom?.trim())).length)+' 个工艺模块';
  }
  function update(){validCount=count();while(nodes.length<validCount)nodes.push(cleanNode());if(validCount!==renderedCount){renderedCount=validCount;renderRoutes();}syncCards();}
- return {update,save(){return{version:2,nodes:nodes.map(m=>({...m,values:{...m.values},notes:{...m.notes},review:cards.get(m.id)?.saveReview?.()||m.review}))};},issues(page){
-  if(page==='project')return[...routeViews].filter(([id])=>!nodes.find(m=>m.id===id)?.type).map(([,v])=>({...v,page,message:'请选择'+v.label}));
+ return {update,save(){return{version:2,...(network.groups.length||network.links.length||network.assets.length?{network:{...network,groups:network.groups.filter(g=>nodes.slice(0,validCount).some(n=>n.id===g.id))}}:{}),nodes:nodes.map(m=>({...m,values:{...m.values},notes:{...m.notes},review:cards.get(m.id)?.saveReview?.()||m.review}))};},issues(page){
+  if(page==='project')return[...routeViews].filter(([id])=>!nodes.find(m=>m.id===id)?.type&&!network.groups.some(g=>g.id===id&&g.custom?.trim())).map(([,v])=>({...v,page,message:'请选择'+v.label}));
   if(page==='process'){const out=[];for(let i=0;i<validCount;i++)if(nodes[i].type)out.push(...cards.get(nodes[i].id).issues());return out;}return[];
  }};
 }
@@ -429,7 +475,7 @@ function createDesignReview(root,saved,onChange,prefix,shared=false){
   const tr=make('tr');const th=make('th');th.scope='row';th.textContent=label;const td=make('td');td.append(control);if(explanation)td.append(make('small','m-review-help',explanation));tr.append(th,td);table.append(tr);return tr;
  }
  function gridTable(body,headers,className){const scroll=make('div','m-review-scroll');scroll.tabIndex=0;scroll.setAttribute('aria-label','可横向滚动核对的表格');const table=make('table','m-review-grid '+className);const head=make('tr');headers.forEach(label=>{const th=make('th','',label);th.scope='col';head.append(th);});const thead=make('thead');thead.append(head);const tbody=make('tbody');table.append(thead,tbody);scroll.append(table);body.append(scroll);return tbody;}
- const workflow=mountCaseWorkflowPanel(panel,state,{linked,lastValues:()=>caseValues,apply:applyCase,onChange,linkPipes:()=>{const plan=refreshCasePipes(caseValues,state,casePipes);state.pipeDetails=JSON.stringify(plan.pipes);casePipes=plan.generated;casePipeAuto=true;return plan;}});
+ const workflow=mountCaseWorkflowPanel(panel,state,{linked,lastValues:()=>caseValues,apply:applyCase,onChange,linkPipes:()=>{const plan=refreshCasePipes(caseValues,state,casePipes,true,{standardName});state.pipeDetails=JSON.stringify(plan.pipes);casePipes=plan.generated;casePipeAuto=true;return plan;}});
  workflow.box.remove();
  const shell=section('shell','膜壳及膜数量设计',true);const shellRows=rows(shell);
  const basisControl=make('div','m-choice');
@@ -439,7 +485,11 @@ function createDesignReview(root,saved,onChange,prefix,shared=false){
  firstDraft.setAttribute('aria-live','polite');
  const adoptDraft=make('button','m-review-toggle','确认采用每壳 4 支');
  adoptDraft.type='button';adoptDraft.hidden=true;
- const draftRow=make('div','m-review-edit');draftRow.append(firstDraft,adoptDraft);
+ let standardName=saved?.standardName||'',match=null;
+ const standardNote=make('small','m-small'),standardButton=make('button','m-review-toggle');
+ standardButton.type='button';
+ standardButton.onclick=()=>{standardName=standardName?'':match?.name||'';onChange();};
+ const draftRow=make('div','m-review-edit');draftRow.append(firstDraft,adoptDraft,standardNote,standardButton);
  row(shellRows,'工艺计算初稿',draftRow);
  adoptDraft.addEventListener('click',()=>{
   if(adoptDraft.hidden)return;
@@ -521,6 +571,15 @@ function createDesignReview(root,saved,onChange,prefix,shared=false){
  for(const [key,label]of [['vfd-pumps','变频回路'],['feed-vfd-exception','输料泵变频例外']])row(knownSelectionRows,label,output('knownSelection-'+key,label));
  knownSelection.append(make('small','m-review-help','仅核对已有准则的适用条件；厂家型号、仪表量程及未明确工况继续待确认。电缆规则按本项目图示回路在原电气功率表内核算，不猜长度或截面。'));
  const executableSelection=mountSelectionPanel(knownSelection,pump,state,onChange,prefix);
+ // Keep the existing control and its manual value in the visible pump table.
+ const factorControl=executableSelection.feedFactor;
+ const factorRow=document.createElement('tr'),factorTitle=document.createElement('th'),factorCell=document.createElement('td');
+ factorTitle.textContent='批次供液系数';factorCell.colSpan=2;
+ factorControl.wrap.firstElementChild.hidden=true;factorControl.input.placeholder='默认 4，准则范围 3–5';
+ factorCell.append(factorControl.wrap);factorRow.append(factorTitle,factorCell);
+ outputs.get('feedAverage')[0].closest('tr').before(factorRow);
+ const feedWarning=make('p','m-review-error');feedWarning.setAttribute('role','status');feedWarning.hidden=true;
+ standardNote.parentElement.after(feedWarning);
  const pipingEditor=mountPipingEditor(section('pipeDetails','逐段管路与客户接口'),state,onChange);
  const simulation=section('simulation','分组模拟');
  simulation.append(make('p','m-review-unresolved-note','关联待核对：首组进料、后两组设计面积、浓缩倍数及折扣后通量的引用失效，暂手填；其余明确关系继续计算。'));
@@ -548,7 +607,14 @@ function createDesignReview(root,saved,onChange,prefix,shared=false){
  function status(el,message,warning=false){el.textContent=message;el.classList.toggle('is-warning',warning);}
  function update({computed,values,notes,moduleType,lab={}}){
   caseValues=values;
-  const plan=deriveCaseWorkflow(values,state,[...linked],lab);
+  const manualValues=Object.fromEntries(Object.entries(state).filter(([key])=>!linked.has(key)));
+  match=compareStandard(values,manualValues);
+  if(!match?.eligible||match.name!==standardName)standardName='';
+  standardNote.hidden=!match;
+  standardNote.textContent=match?[match.name+' · 工业级，生产温度低于 45 ℃，316L 侧进并联，两台立式增压泵串联，单壳 12 m³/h。',match.warning,match.eligible?'采用后联动装壳、排列和一致的泵参数，请核对工况。':match.temperatureIssue||'配置或处理能力不匹配，按项目重新核算。'].filter(Boolean).join(' '):'';
+  standardButton.hidden=!match?.eligible;
+  standardButton.textContent=standardName?'取消标准方案联动':'按此标准方案试算';
+  const plan=deriveCaseWorkflow(values,state,[...linked],lab,standardName);
   for(const key of caseLinkedKeys){
    const field=manual.get(key);
    if(!field || field.input.closest('tr[hidden],td[hidden],details[hidden]'))continue;
@@ -557,7 +623,7 @@ function createDesignReview(root,saved,onChange,prefix,shared=false){
    field.input.title=linked.has(key)?plan.sources[key]||'':'';
   }
   applyCase(plan);
-  const pipePlan=resolveCasePipes(values,state,casePipes,notes,casePipeAuto);if(pipePlan.review.pipeDetails!==undefined)state.pipeDetails=pipePlan.review.pipeDetails;casePipes=pipePlan.generated;casePipeAuto=pipePlan.autoEnabled;
+  const pipePlan=resolveCasePipes(values,state,casePipes,notes,casePipeAuto,{standardName});if(pipePlan.review.pipeDetails!==undefined)state.pipeDetails=pipePlan.review.pipeDetails;casePipes=pipePlan.generated;casePipeAuto=pipePlan.autoEnabled;
   const input=Object.fromEntries([...manual.keys()].map(key=>[key,valid(key)]));
   const cores=input.cores,shells=input.shells,membraneArea=values.F11?.trim()?Number(values.F11):null;
   const designMembranes=positive(cores)&&positive(shells)?cores*shells:null;
@@ -620,7 +686,8 @@ function createDesignReview(root,saved,onChange,prefix,shared=false){
   const continuous=values.C8==='连续式';
   const feedOutput=outputs.get('feedAverage')[0],feedRow=feedOutput.closest('tr');
   feedRow.querySelector('th').textContent=continuous?'连续生产进料流量':'进料流量（平均通量）';
-  feedRow.querySelector('.m-review-help').textContent=continuous?'单套进料总量 ÷ 设计工作时间':'批次式中低压按本模块供液系数计算，默认 4 倍';
+  factorRow.hidden=values.C8!=='批次式'||!(Number(values.F14)>0&&Number(values.F14)<=40);
+  feedRow.querySelector('.m-review-help').textContent=continuous?'单套进料总量 ÷ 设计工作时间':factorRow.hidden?'按适用工况核对':'选定膜面积 × 设计通量 × '+(state.feedAverageFactor||'4')+' ÷ 1000';
   feedOutput.setAttribute('aria-label',continuous?'连续生产进料流量':'按平均通量的进料流量');
   put('feedAverage',continuous?caseDesign.netFlows.feed:caseDesign.production.averageDemand);
   if(continuous)put('feedTwofold','不适用');
@@ -686,8 +753,11 @@ function createDesignReview(root,saved,onChange,prefix,shared=false){
   }
   const known=knownPipeDesign(values,state,moduleType);for(const r of known.rows){put('knownPipe'+r.column+'Flow',r.flow);put('knownPipe'+r.column+'Limit',r.limit);put('knownPipe'+r.column+'Candidate',r.candidate?r.candidate.size+' / '+r.candidate.velocity.toFixed(2)+' m/s':r.status==='inactive'?'流量为0，不选径':r.status==='invalid'?'流量关系异常':'待确认');}
   for(const r of knownSelectionChecks(values,state,notes))put('knownSelection-'+r.id,(r.status==='pending'?'待确认：':'')+r.rule);
-  const evaluatedSelection=executableSelection.update(values,notes,[...linked]);selectionNotice.hidden=!(evaluatedSelection.counts.conflict>0);selectionNotice.textContent='选型冲突 '+(evaluatedSelection.counts.conflict||0)+' 项 · 展开核对';
-  selectionNotice.onclick=()=>{open=true;applyOpen();if(!executableSelection.showPressureConflict(evaluatedSelection))knownSelection.closest('details').open=true;onChange();};
+  const evaluatedSelection=executableSelection.update(values,notes,[...linked],standardName);selectionNotice.hidden=!(evaluatedSelection.counts.conflict>0);selectionNotice.textContent='选型冲突 '+(evaluatedSelection.counts.conflict||0)+' 项 · 展开核对';
+  const feedConflict=evaluatedSelection.checks.find(c=>c.id==='feed-duty'&&c.status==='conflict');
+  feedWarning.hidden=!feedConflict;
+  feedWarning.textContent=feedConflict?feedConflict.reason+(factorRow.hidden?'':' 在“卷式膜泵参数设计”核对供液系数。'):'';
+  selectionNotice.onclick=()=>{if(feedConflict){open=true;applyOpen();pump.closest('details').open=true;if(!factorRow.hidden)factorControl.input.focus();onChange();return;}open=true;applyOpen();if(!executableSelection.showPressureConflict(evaluatedSelection))knownSelection.closest('details').open=true;onChange();};
   pipingEditor.update();
   const ledger=equipmentLedger(values,notes,state,prefix),totals=ledger.totals;
   for(const[key,v]of Object.entries({ledgerPower:totals.installedPower,ledgerRunningPower:totals.runningPower,ledgerEnergy:totals.energy,ledgerCost:totals.amount,ledgerNodePower:totals.nodePower,ledgerNodeCost:totals.nodeAmount,ledgerAnnualElectricity:totals.annualElectricity}))put(key,v);
@@ -707,7 +777,7 @@ function createDesignReview(root,saved,onChange,prefix,shared=false){
   const hasSimulation=[...manual.keys()].filter(k=>k.startsWith('sim')).some(key=>state[key]?.trim());
   status(simStatus,simulationWarnings.join(' ')||(!hasSimulation?values.C8==='批次式'?'批次式单组内循环可跳过分组模拟。':'按需填写；连续式分组需各倍数点实验通量、各组面积和补水条件。':'透析流量 = 设计面积 × 设计通量 ÷ 1000；浓缩液流量 = 进料 − 透析；后组进料 = 前组浓缩液流量 + 本组补水。'),simulationWarnings.length>0);
  }
- return {update,save(){return {values:binding.snapshot(),caseLinks:[...linked],casePipes:structuredClone(casePipes),...(casePipeAuto?{casePipeAuto:true}:{}),open,sections:Object.fromEntries(sections.map(({key,detail})=>[key,detail.open]))};}};
+ return {update,save(){return {standardName,values:binding.snapshot(),caseLinks:[...linked],casePipes:structuredClone(casePipes),...(casePipeAuto?{casePipeAuto:true}:{}),open,sections:Object.fromEntries(sections.map(({key,detail})=>[key,detail.open]))};}};
 }
 
 export function mountStepOne(root,{initial={},onDraft,onConfirm}){

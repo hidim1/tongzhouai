@@ -25,3 +25,11 @@ app/docs/IMPLEMENTATION.md
 /zhouzhiai/app/server/templates/membrane-step-one/*.xlsx
 /zhouzhiai/app/tests/fixtures/membrane-boundary-legacy-scale.xlsx
 /zhouzhiai/app/computer-client/deployment.json
+
+# Local drawing-derived geometry, component records and project-specific preview
+/zhouzhiai/app/knowledge-model-preview/assets/
+/zhouzhiai/app/knowledge-model-preview/index.html
+/zhouzhiai/app/knowledge-model-preview/parts.js
+/zhouzhiai/app/knowledge-model-preview/build_model.py
+/zhouzhiai/app/knowledge-model-preview/refine_blender.py
+/zhouzhiai/app/knowledge-model-preview/routed_spools.py

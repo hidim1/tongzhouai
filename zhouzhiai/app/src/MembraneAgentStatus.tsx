@@ -3,7 +3,7 @@ import {api} from './api';
 import './membrane-agent.css';
 
 const titles:Record<string,string>={
-  'ai-estimate':'方案估算', 'bom-audit':'部件与数量核对', 'flow-draft':'工艺流程图',
+  'tender-review':'招标资料解读', 'ai-estimate':'方案估算', 'bom-audit':'部件与数量核对', 'flow-draft':'工艺流程图',
   'source-backfill':'资料回填', 'cost-writeback':'成本表回填', 'scheme-documents':'投标材料',
 };
 const states:Record<string,string>={running:'执行中',completed:'已完成',failed:'执行失败',cancelled:'已停止',interrupted:'已中断','needs-input':'等待补充','needs-view':'等待选择视图'};

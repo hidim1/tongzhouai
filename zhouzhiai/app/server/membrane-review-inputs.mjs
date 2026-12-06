@@ -6,6 +6,15 @@ import {pumpConnectionKeys} from '../shared/membrane-pump-connection.mjs';
 import {otherEquipmentCatalog,otherEquipmentFields,otherEquipmentSpec} from '../shared/membrane-bom.mjs';
 import {equipmentExtraFields,pipeKinds} from '../shared/membrane-equipment.mjs';
 import {catalog} from '../shared/membrane-step-one-catalog.mjs';
+// 压力驱动膜准则 V2.0 正文 1–2 页。仅在明确的无循环路径且两列排列均为零时，
+ // 把保留的旧选泵输入与本次选型分开。缺排列、另配备用或工况冲突均保留原值。
+export function inactiveLoopSelection(values,ledger){
+ const r=ledger?.savedReviewInputs?.values;
+ if(!r||values?.C8!=='批次式'||values.C9!=='停机 CIP'||r.sel_operationProfile!=='批次停机清洗无内循环'||ledger.caseWorkflow?.conflicts?.length)return false;
+ const zero=k=>/^0+(?:\.0+)?$/.test(String(r[k]??'').trim());
+ return ['loopGroups','groupsA','groupsB','shellsA','shellsB'].every(zero)&&
+  ['pump3Count','pump4Count','pump3Standby','pump4Standby','pipeLoopAParallel','pipeLoopBParallel'].every(k=>!String(r[k]??'').trim()||zero(k));
+}
 const reviewLabels={dailyFeedVolume:'确认日进料量',dailyProductVolume:'确认日产量',annualDays:'年运行天数',electricityPrice:'确认电价',designBasis:'本次设计依据',cores:'选用膜壳装芯数',shells:'选用膜壳数量',loopGroups:'设计内循环组数',shellsA:'排列一单组膜壳数',groupsA:'排列一组数',shellsB:'排列二单组膜壳数',groupsB:'排列二组数',loopFlowA:'单支膜壳循环流量一',twofoldFlux:'浓缩2倍点通量',arrangementNote:'内循环排列补充说明',fluxDiscount:'通量折扣',waterDiscount:'补水通量折扣'};
 Object.assign(reviewLabels,Object.fromEntries(allGuidelineFields.map(f=>[f.key,f.label])));
 Object.assign(reviewLabels,Object.fromEntries(selectionFields.map(f=>[f.key,f.label])));

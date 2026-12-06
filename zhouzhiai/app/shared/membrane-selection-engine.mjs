@@ -5,7 +5,7 @@ import {coilCaseDesign} from './membrane-case-design.mjs';
 import {coilModelSelection,shellFlowRating,coilChannelDuty,coilHydraulicOptions,filterPrecisionMatches} from './membrane-coil-selection.mjs';
 import {derivePiping,pipeSizeCandidates} from './membrane-piping.mjs';
 import {equipmentLedger} from './membrane-equipment.mjs';
-import {pressureDutyFields,pressurePointDuties} from './membrane-pressure-duty.mjs';
+import {pressureDutyFields,pressurePointDuties,upstreamHeadKeys} from './membrane-pressure-duty.mjs';
 
 export const SELECTION_REVISION='coil-executable-selection-20261125-v5-valve-duty';
 const yn=['是','否','待确认'];
@@ -95,7 +95,7 @@ export function evaluateCoilSelection(values={},review={},notes={},context={}){
  const geometryFilter=review.selectionGeometry||geometry,channelFilter=review.selectionChannel||coil.channel,options=coilHydraulicOptions().filter(c=>(!geometryFilter||c.geometry===geometryFilter)&&(!channelFilter||c.channel===channelFilter));
  add('coil-hydraulic-options','膜芯水力配置筛选',options.length&&geometryFilter&&channelFilter?'recommendation':'pending','优先按明确筛选条件，否则按已填型号中唯一匹配的规格与流道筛选；未明确部分保留候选，不推断分离性能或物料兼容性',{key:'F10',candidates:options,source:source('4–5')});
  if(geometry&&review.selectionGeometry&&geometry!==review.selectionGeometry||coil.channel&&review.selectionChannel&&coil.channel!==review.selectionChannel)add('coil-filter-conflict','水力筛选条件与已填膜型号','conflict','明确筛选条件与已填型号解析出的规格/流道不一致，请统一依据',{key:'selectionGeometry',source:source('4–5')});
- const channelDuty = coilChannelDuty(values, review, context.industrialGraph === true);
+ const channelDuty = coilChannelDuty(values, review, context.industrialGraph === true,context.standardName);
  if (channelDuty.applicable || channelDuty.conflict) {
   add('coil-flow-candidates','按生产单壳流量筛选流道',channelDuty.conflict?'conflict':channelDuty.candidates.length?'recommendation':'pending',
    channelDuty.conflict?'单壳流量、分组流量或已填规格存在差异，需核对':'按准则推荐值和最大值筛选；精确匹配推荐值仅作为水力候选',
@@ -103,9 +103,17 @@ export function evaluateCoilSelection(values={},review={},notes={},context={}){
  }
  const loop=n(review.loopFlowA),shellRating=shellFlowRating(values.F10,review),recommended=shellRating?.recommended??null,maximum=shellRating?.maximum??null;add('coil-flow-limit','已选单壳循环流量',recommended===null||loop===null?'pending':loop>maximum?'conflict':loop<recommended?'conflict':'pass',recommended===null?'已填设计流量可参与计算；推荐范围需明确对应膜结构与流道':`该流道推荐${recommended}、上限${maximum}m³/h；低于推荐量需明确其他适用工况或实验依据`,{key:'loopFlowA',value:loop,unit:'m³/h',blocking:loop!==null&&maximum!==null&&loop>maximum,recommended:recommended,maximum:maximum,source:source('4–5')});
  const demand=feedSelectionDemand(values,review),feed=n(review.pump0Flow);
- add('feed-duty','批次输料泵供液需求',demand.required===null||feed===null?'pending':feed<demand.required?'conflict':'pass',values.C8!=='批次式'?'非批次工况不套用本计算链，按该工况资料确认':`同时核对适用的平均通量系数和浓缩2倍点×2；${demand.factorSource}，不改选用泵流量`,{key:'pump0Flow',value:demand.required,unit:'m³/h',calculation:demand,source:source('5–6')});
- const rho=n(review.density),feedHead=n(review.pump0Head),boostHead=n(review.pump1Head),inlet=rho>0&&feedHead!==null&&boostHead!==null&&text(review.selectionHeadBasis)?(feedHead+boostHead)*rho*9.80665/100000:null,declared=n(review.pump3CasingPressure);
- add('loop-inlet-pressure','循环泵入口承压需求',inlet===null||declared===null?'pending':declared+1e-9<inlet?'conflict':'pass','仅按同一生产工况已填进料/增压扬程与密度换算公共管道压力；缺依据留空，不借循环泵压差或系统上限',{key:'pump3CasingPressure',value:inlet,unit:'bar',source:source(7)});
+ // A missing second duty cannot erase a shortfall against a known minimum.
+ const bounds=[];
+ if(demand.applicable&&demand.average!==null)bounds.push([demand.average,'平均通量 × '+demand.factor]);
+ if(values.C8==='批次式'&&n(values.F14)>0&&demand.initial!==null)bounds.push([demand.initial,'浓缩两倍点通量 × 2']);
+ const short=feed===null?null:bounds.filter(([q])=>feed+1e-8<q).sort((a,b)=>b[0]-a[0])[0];
+ const dutyReason=short?'输料泵 '+feed+' m³/h 低于'+short[1]+'所需的 '+Number(short[0].toFixed(6))+' m³/h。请核对供液依据或重新选泵。':
+  values.C8!=='批次式'?'非批次工况不套用本计算链，按该工况资料确认':`同时核对适用的平均通量系数和浓缩2倍点×2；${demand.factorSource}，不改选用泵流量`;
+ add('feed-duty','批次输料泵供液需求',short?'conflict':demand.required===null||feed===null?'pending':'pass',dutyReason,{key:'pump0Flow',value:short?.[0]??demand.required,unit:'m³/h',calculation:demand,source:source('5–6')});
+ const upstream=upstreamHeadKeys(review,context),automatic=new Set(context.caseLinks||[]);
+ const rho=n(review.density),inlet=rho>0&&text(review.selectionHeadBasis)&&upstream?.every(key=>n(review[key])>0&&!automatic.has(key))?upstream.reduce((sum,key)=>sum+n(review[key]),0)*rho*9.80665/100000:null,declared=n(review.pump3CasingPressure);
+ add('loop-inlet-pressure','循环泵入口承压需求',inlet===null||declared===null?'pending':declared+1e-9<inlet?'conflict':'pass',!upstream?'增压泵串并联关系、数量或同工况流量待核对':'按同一生产工况确认的输料和各级增压扬程与密度换算，案例自动扬程、循环泵压差和系统上限不代入',{key:'pump3CasingPressure',value:inlet,unit:'bar',source:source(7)});
  const ledger=equipmentLedger(values,notes,review),production=ledger.pipes.find(p=>p.key==='Feed')?.flow??null,cip=n(review.cipFlow),bags=production!==null&&cip!==null?Math.ceil(Math.max(production/20,cip/30)):null,selectedHousings=review.bom11State==='配置'?n(review.bom11Count):null;
  const {comparable,multiBag,singleMention,multiMention,typeUncertain}=filterHousingReference(review.bom11Model,bags);
  const capacityStatus=bags===null?'pending':!comparable?'pending':selectedHousings!==null&&selectedHousings<bags?'conflict':'recommendation';
@@ -141,14 +149,15 @@ export function evaluateCoilSelection(values={},review={},notes={},context={}){
  let pipes=[];try{pipes=derivePiping(review.pipeDetails,review).pipes.map(p=>({id:p.id,...pipeSizeCandidates(p)}));}catch(error){add('pipe-input','管路条件','conflict',error.message,{key:'pipeDetails',source:'规模计算表与标准壁厚表'});}
  for(const pipe of pipes)if(pipe.status==='out-of-range')add('pipe-options-'+pipe.id,'管段'+pipe.id+'尺寸候选','conflict',pipe.reason,{key:'pipeDetails',source:'规模计算表与标准壁厚表'});
  const caseDesign=coilCaseDesign(values,review);checks.push(...caseDesign.checks);
- const workflow=deriveCaseWorkflow(values,review),duty=n(review.casePumpPressure),dutyHead=n(workflow.proposals.pump1Head),selectedHead=n(review.pump1Head);
- if(duty!==null){add('case-duty-pressure','选泵工况压力与设计承压',pressure===null?'pending':duty>pressure?'conflict':'pass','仅核对明确选泵工况输入；不视为实际运行或厂家批准',{key:'casePumpPressure',value:duty,unit:'bar',source:source(6)});add('case-booster-head','按明确选泵工况计算增压泵扬程',dutyHead===null||selectedHead===null?'pending':selectedHead<dutyHead?'conflict':'reference','按工况压力、密度、进料及循环泵扬程计算；来源缺失留待确认，不以设计最高压力推实际工况',{key:'pump1Head',value:dutyHead,unit:'m',source:source(6)});}
+ const workflow=deriveCaseWorkflow(values,review),duty=n(review.casePumpPressure),dutyHead=workflow.requiredBoostHead??null;
+ const boosterKeys=n(review.pump1Count)===0?null:upstream?.slice(1),selectedHead=boosterKeys?.every(key=>n(review[key])>0)?boosterKeys.reduce((sum,key)=>sum+n(review[key]),0):null;
+ if(duty!==null){add('case-duty-pressure','选泵工况压力与设计承压',duty<=0?'conflict':pressure===null?'pending':duty>pressure?'conflict':'pass','仅核对明确选泵工况输入；不视为实际运行或厂家批准',{key:'casePumpPressure',value:duty,unit:'bar',source:source(6)});add('case-booster-head','按明确选泵工况核对增压段总扬程',dutyHead===null||selectedHead===null?'pending':selectedHead<dutyHead?'conflict':'reference',review.sel_operationProfile==='批次停机清洗无内循环'?'无内循环，按选泵工况压力和密度换算总扬程，仅扣除进料泵扬程。':'按工况压力、密度、进料及循环泵扬程计算；来源缺失留待确认，不以设计最高压力推实际工况',{key:'pump1Head',value:dutyHead,unit:'m',source:source(6)});}
  for(const [i,message] of workflow.conflicts.entries())add('case-conflict-'+i,'案例关联条件冲突','conflict',message,{key:'casePumpPressure',source:'实操案例与研发准则'});
  if(pressureDutyFields.some(field=>text(review[field.key]))){
-  const duties=Object.values(pressurePointDuties(values,review,context.caseLinks));
+  const duties=Object.values(pressurePointDuties(values,review,context.caseLinks,context));
   if(!duties.length)add('pressure-duty-scope','压力测点与量程','pending','当前仅按已核对的批次式、停机 CIP、单组内循环卷式膜流程计算测点压力。');
   for(const duty of duties)add('pressure-duty-'+duty.id,duty.label+'压力与量程',duty.status,duty.reason,
-   {value:duty.workingBar,unit:'bar(g)',source:duty.sources.map(s=>s.source).join(' / '),blocking:false});
+   {value:duty.workingBar,unit:'bar(g)',source:duty.sources.map(s=>s.source).join(' / '),blocking:duty.pressureConflict===true});
  }
  const hardConflicts=checks.filter(c=>c.status==='conflict'&&c.blocking),counts=checks.reduce((a,c)=>(a[c.status]=(a[c.status]||0)+1,a),{});
  return{revision:SELECTION_REVISION,applicable:true,checks,counts,hardConflicts,requirements,pipeCandidates:pipes,feedDemand:demand,caseDesign,engineeringApproved:false,scope:'明确规则的条件筛选、算术与冲突核对；推荐不是厂家定型，未知口径和介质温压继续待确认'};

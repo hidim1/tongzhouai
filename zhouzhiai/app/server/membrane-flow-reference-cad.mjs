@@ -3,7 +3,7 @@ import DxfParser from 'dxf-parser';
 import {interfaceEndpoints} from '../shared/membrane-piping.mjs';
 import {coilModelSelection} from '../shared/membrane-coil-selection.mjs';
 import {DxfWriter,point3d,Units,Attrib,SeqEnd} from './vendor/dxf-writer-2.10.1/index.mjs';
-import {referenceSymbols,referenceRules,verifyReferenceGraph} from './membrane-flow-reference.mjs';
+import {referenceSymbols,verifyReferenceGraph} from './membrane-flow-reference.mjs';
 import {fingerprint} from './membrane-bom-evidence.mjs';
 const COLORS={material:2,permeate:5,clean:1,drain:8,instrument:3,EQUIPMENT:4,TEXT:7,FRAME:7,PENDING:30,BOUNDARY:6};
 const decode=s=>String(s||'').replace(/\\U\+([0-9A-Fa-f]{4})/g,(_,s)=>String.fromCharCode(parseInt(s,16)));
@@ -18,13 +18,44 @@ export function createReferenceDxf(g,e){
  const line=(a,b,layer)=>{d.addLine(point3d(...a),point3d(...b),{layerName:layer});expected.lines.push({a,b,layer});};
  const poly=(p,layer,closed=false)=>{d.addLWPolyline(p.map(([x,y])=>({point:{x,y}})),{layerName:layer,flags:closed?1:0});expected.polys.push({points:p,layer,closed});};
  const arrow=(a,b,l)=>{const dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);if(len<8)return;const ux=dx/len,uy=dy/len,p=[b[0]-ux*3,b[1]-uy*3];poly([[p[0]-ux*2+uy,p[1]-uy*2-ux],p,[p[0]-ux*2-uy,p[1]-uy*2+ux]],l);};
- const page=(x,title)=>{expected.pages.push({x,y:0,width:841,height:594,title});poly([[x+8,8],[x+833,8],[x+833,586],[x+8,586]],'FRAME',true);text(title,x+20,565,7);text('舟知 · 工艺流程设计 · 方案初稿（未审签）',x+20,551,3.5);text('预编位号 / 设计提案，不能直接用于施工、采购或PLC控制。',x+20,19,3,'PENDING');};
- page(0,'工业物料卷式膜 · 批次单组内循环工艺流程图');
- const legend=[['material','物料 / 共用CIP通道'],['permeate','透析 / 透析清洗回流'],['clean','CIP供液'],['drain','排放'],['instrument','仪表测点']];legend.forEach(([l,t],i)=>{line([20+i*160,536],[42+i*160,536],l);text(t,46+i*160,535,2.8);});
+ // One process sheet. The engineering audit, evidence and outstanding
+ // decisions travel in the existing report, never as additional CAD frames.
+ const budget=g.decision.budget,prefix=g.tagContext?.prefix||'S1';
+ const moduleName=g.projectEquipment?.moduleType||'卷式膜';
+ const title=moduleName+'装置工艺流程图';
+ expected.pages.push({x:0,y:0,width:841,height:594,title});
+ poly([[8,8],[833,8],[833,586],[8,586]],'FRAME',true);
+ const rule=(x,y,X,Y)=>line([x,y],[X,Y],'FRAME');
+ rule(512,8,512,55);rule(512,55,833,55);rule(512,30,833,30);
+ rule(742,8,742,55);rule(655,8,655,30);
+ text(title,522,39,5.4);
+ text('初步设计 · 未审签',751,40,3.3);
+ text('批次式 / 单组内循环',522,16,3.3);
+ text(prefix+'  主机及接口',663,16,3.2);
+ text(g.networkLabel||'示意图     1 / 1',751,16,g.networkLabel?2.45:3.2);
+ const legend=[['material','料液'],['permeate','透析液'],['clean','清洗供液'],['drain','排放'],['instrument','仪表']];
+ legend.forEach(([l,t],i)=>{const x=28+i*83;line([x,32],[x+23,32],l);if(l!=='instrument')arrow([x,32],[x+23,32],l);text(t,x+29,30.5,3.1);});
+ const fact=k=>e.facts.find(f=>f.document===e.primary&&f.key===k&&f.usable)?.value;
+ const selected=v=>v!=null&&!/待|候选|参考|未定|不详|未选|^[-—?]+$/.test(String(v))?String(v).trim():'';
+ const shellCount=g.nodes.filter(n=>n.kind==='membrane').length;
+ const model=selected(fact('F10'));
+ text('膜组配置',455,536,4);
+ text(shellCount+' 壳 × '+budget.cores+' 芯 / 壳    共 '+budget.elements+' 支',455,524,3.2);
+ if(model&&model.length<=42)text('膜元件  '+model,455,512,3.1);
+ if(Number(budget.pressure)>0)text('设计最高压力  '+budget.pressure+' bar',28,536,3.5);
+ if(g.controlMode)text(g.controlMode,28,524,3.1);
  // All old project text and attributes were removed when the source symbol library was extracted.
  const drawGlyph=(b,symbol)=>{for(const en of referenceSymbols.symbols[symbol].entities){const opt={layerName:'0'};if(en.type==='LINE')b.addLine(point3d(en.vertices[0].x,en.vertices[0].y),point3d(en.vertices[1].x,en.vertices[1].y),opt);else if(en.type==='CIRCLE')b.addCircle(point3d(en.center.x,en.center.y),en.radius,opt);else if(en.type==='ARC')b.addArc(point3d(en.center.x,en.center.y),en.radius,en.startAngle*180/Math.PI,en.endAngle*180/Math.PI,opt);else b.addLWPolyline(en.vertices.map(v=>({point:{x:v.x,y:v.y},bulge:v.bulge})),{...opt,flags:en.shape?1:0});}};
- const filterMicron=coilModelSelection(e.facts.find(f=>f.document===e.primary&&f.key==='F10'&&f.usable)?.value).filterMicron;
- const semiAutomatic=g.controlMode==='触摸屏半自动';
+ const guidelineMicron=coilModelSelection(e.facts.find(f=>f.document===e.primary&&f.key==='F10'&&f.usable)?.value).filterMicron;
+ // Use the selected value inside a permitted interval. A conflicting selection
+ // must not become an apparently confirmed guideline value on the drawing.
+ const bagRatings=new Map();
+ for(const entry of g.projectEquipment?.entries||[]){
+  const source=entry.specSources?.find(s=>Object.hasOwn(s,'designMicron'));
+  if(source)for(const id of entry.partIds||[])if(/^bag\d+$/.test(id))bagRatings.set(id,source.designMicron);
+ }
+ const bagMicron=id=>bagRatings.has(id)?bagRatings.get(id):guidelineMicron;
+
  const cipReviewIds=['perCip','retCip','cipSelect','cipDrain','cipY','cipTank','cipLevel'];
  const shellSpec=g.projectEquipment?.entries.find(entry=>entry.name==='膜壳');
  const partSpecs=new Map();
@@ -33,22 +64,41 @@ export function createReferenceDxf(g,e){
    partSpecs.set(n.id,shellSpec);
    continue;
   }
-  if(n.kind!=='instrument'&&n.kind!=='valve'&&!cipReviewIds.includes(n.id))continue;
+  const motor=g.projectEquipment?.dutySelection&&(n.kind==='pump'||n.id.endsWith('-vfd'));
+  if(!motor&&n.kind!=='instrument'&&n.kind!=='valve'&&!cipReviewIds.includes(n.id))continue;
   const entry=g.projectEquipment?.entries.find(r=>r.partIds.includes(n.id));
   if(entry)partSpecs.set(n.id,entry);
  }
  const coreSpec=g.projectEquipment?.entries.find(e=>e.name==='膜元件');
- const attrs=(insert,n)=>{insert.attributesFollowFlag=1;const values={PART_ID:n.id,TAG:n.tag,NAME:n.name,STATUS:n.status,RULE_IDS:n.ruleIds.join(','),QTY:'1（设计提案）',...(n.id==='cipLevel'?{SUPPLY_SCOPE:partSpecs.has(n.id)&&costListIncludes(partSpecs.get(n.id))?'separate':'signal-only'}:{}),SOURCE_DRAWING:g.sourceDrawingHash,...(partSpecs.has(n.id)?{SPEC:partSpecs.get(n.id).model||'待确认',MATERIAL:partSpecs.get(n.id).material||'待确认'}:{}),...(g.projectEquipment?{PROJECT_LEDGER:g.projectEquipment.id,CORES:n.cores===undefined?'':String(n.cores),CONFIGURATION:'design'}:{}),...(n.kind==='membrane'&&coreSpec?{CORE_SPEC:coreSpec.model}:{}),...(/^bag\d+$/.test(n.id)&&filterMicron?{FILTER_MICRON:filterMicron}:{})};for(const[tag,v]of Object.entries(values)){const a=d.modelSpace.addEntity(new Attrib(point3d(n.x,n.y),2,tag,String(v),{visible:false,layerName:'TEXT'}));a.textStyle='ZHOUZHI';}d.modelSpace.addEntity(new SeqEnd()).ownerBlockRecord=insert.handle;return values;};
+ const attrs=(insert,n)=>{insert.attributesFollowFlag=1;const values={PART_ID:n.id,TAG:n.tag,NAME:n.name,STATUS:n.status,RULE_IDS:n.ruleIds.join(','),QTY:'1（设计提案）',...(n.id==='cipLevel'?{SUPPLY_SCOPE:partSpecs.has(n.id)&&costListIncludes(partSpecs.get(n.id))?'separate':'signal-only'}:{}),SOURCE_DRAWING:g.sourceDrawingHash,...(partSpecs.has(n.id)?{SPEC:partSpecs.get(n.id).model||'待确认',MATERIAL:partSpecs.get(n.id).material||'待确认'}:{}),...(g.projectEquipment?{PROJECT_LEDGER:g.projectEquipment.id,CORES:n.cores===undefined?'':String(n.cores),CONFIGURATION:'design'}:{}),...(n.kind==='membrane'&&coreSpec?{CORE_SPEC:coreSpec.model}:{}),...(/^bag\d+$/.test(n.id)&&bagMicron(n.id)?{FILTER_MICRON:bagMicron(n.id)}:{})};for(const[tag,v]of Object.entries(values)){const a=d.modelSpace.addEntity(new Attrib(point3d(n.x,n.y),2,tag,String(v),{visible:false,layerName:'TEXT'}));a.textStyle='ZHOUZHI';}d.modelSpace.addEntity(new SeqEnd()).ownerBlockRecord=insert.handle;return values;};
  for(const n of g.nodes.filter(n=>n.symbol)){
   const name='ZZ_REF_'+n.id,b=d.addBlock(name);drawGlyph(b,n.symbol);if(n.kind==='tank'){b.addLine(point3d(6,29.25),point3d(6,32));b.addLine(point3d(-6,29.25),point3d(-6,32));}
   const rotation=n.id==='cipDrain'?90:0,ins=d.addInsert(name,point3d(n.x,n.y),{layerName:n.kind==='instrument'?'instrument':'EQUIPMENT',rotationAngle:rotation}),values=attrs(ins,n);expected.inserts.push({name,x:n.x,y:n.y,rotation,attrs:values,symbol:n.symbol,geometry:referenceSymbols.symbols[n.symbol].entities});
-  if(n.kind==='tank'){text(n.tag,n.x-18,n.y+17,3);text(n.name,n.x-24,n.y+11,2.8);text(n.owner==='customer'?'客户边界，规格待确认':String(n.capacity)+'m³（表内）',n.x-24,n.y+5,2.5);}
-  else if(n.kind==='membrane'){text(n.tag,n.x-20,n.y+2,2.8);text(n.cores+'芯/壳',n.x-20,n.y-4,2.5);}
-  else if(n.kind==='filter'&&n.id.startsWith('bag')){text(n.tag,n.x-10,n.y-5,2.5);if(filterMicron)text('滤袋 '+filterMicron+'μm',n.x-10,n.y-9,1.8);}
-  else if(n.kind==='driver'){text('FC',n.x-1.3,n.y+2,1.6,'instrument');text(n.tag,n.x-10,n.y+8,2.2,'instrument');}
-  else if(n.kind==='instrument'){text(n.type,n.x-2,n.y+6.5,2.5,'instrument');text(n.tag,n.x-13,n.y+13,2.2,'instrument');}
-  else if(n.type==='VE'){text(n.tag,n.x+32,n.y+2,2,'EQUIPMENT');}
-  else {text(n.tag,n.x-9,n.y-9,n.kind==='pump'?3:2.6);if(n.kind==='pump'){text(n.name,n.x-22,n.y-15,3);text('Q='+g.pumpSpecs.find(p=>p.id===n.id)?.fields.find(f=>f.label.includes('流量'))?.value+'m³/h',n.x-22,n.y-21,2.6);text('型号/功率见依据页',n.x-22,n.y-27,2.3,'PENDING');}else if(['cipY','perCheck','retCV'].includes(n.id))text(n.name,n.x-15,n.y+12,2.6);}
+  if(n.kind==='tank'){
+   text(n.tag,n.x-10,n.y+15,2.6);
+   if(n.owner!=='customer'&&Number(n.capacity)>0)text(n.capacity+' m³',n.x-7,n.y+7,2.6);
+   if(n.owner==='customer')text('进料 / 循环罐',n.x+18,n.y+21,3.1);
+   else text('清洗罐',n.x-10,n.y+22,2.8);
+  }else if(n.kind==='membrane'){
+   text(n.tag,n.x-20,n.y-6.5,2.6);
+  }else if(n.kind==='filter'&&n.id.startsWith('bag')){
+   text(n.tag,n.x+32,n.y+10,2.9);
+   const micron=bagMicron(n.id);
+   if(micron||bagRatings.has(n.id))text(micron?'滤袋 '+micron+'μm':'滤袋精度待确认',n.x+32,n.y+4,2.4);
+  }else if(n.kind==='driver'){
+   text('FC',n.x-1.3,n.y+2,1.6,'instrument');text(n.tag,n.x-10,n.y+9,2.5,'instrument');
+  }else if(n.kind==='instrument'){
+   text(n.type,n.x-2,n.y+6.5,2.5,'instrument');text(n.tag,n.x-10,n.y+13,2.6,'instrument');
+  }else if(n.type==='VE')text(n.tag,n.x+32,n.y+2,2.4,'EQUIPMENT');
+  else if(n.kind==='pump'){
+   text(n.tag,n.x-15,n.y-10,3.2);
+   const power=partSpecs.get(n.id)?.power||g.pumpSpecs?.find(p=>p.id===n.id)?.fields.find(f=>/功率/.test(f.label)&&/^kw$/i.test(f.unit))?.value;
+   text(n.name+(power>0?'  '+power+' kW':''),n.x-15,n.y-18,3);
+  }else{
+   const drain=n.id==='cipDrain';
+   text(n.tag,n.x+(drain?9:-10),n.y-(drain?1:10),2.8);
+   if(n.id==='cipY')text('Y 型过滤器',n.x-10,n.y+14,2.8);
+  }
  }
  // Pipe blocks use the exact logical edge geometry, with explicit project takeoff in attributes.
  // The CAD's schematic coordinates are never converted to installed pipe metres.
@@ -84,11 +134,33 @@ export function createReferenceDxf(g,e){
  for(const [x,y,l]of [[135,120,'material'],[210,120,'material'],[255,120,'material'],[370,120,'material'],[475,120,'material'],[565,120,'material'],[715,120,'material'],[690,500,'permeate']])d.addCircle(point3d(x,y),.7,{layerName:l});
  for(const n of g.nodes.filter(n=>n.kind==='membrane'))for(const[x,y,l]of [[475,n.y-8.4375,'material'],[565,n.y-8.4375,'material'],[630,n.y+16,'permeate']])d.addCircle(point3d(x,y),.7,{layerName:l});
  for(const n of g.nodes.filter(n=>/^bag\d+$/.test(n.id)))for(const[x,y]of [[210,n.y+11.19690019],[255,n.y]])d.addCircle(point3d(x,y),.7,{layerName:'material'});
- poly([[38,171],[102,171],[102,220],[38,220]],'BOUNDARY',true);text('S0 客户进料/循环罐',34,230,3,'BOUNDARY');
- text((g.tagContext?.prefix||'S1')+' 我方设计范围（除S0客户罐）',270,520,3);const fact=k=>e.facts.find(f=>f.document===e.primary&&f.key===k&&f.usable)?.value||'待确认';text('膜元件：'+fact('F10')+'，'+fact('F11')+'m²/支',455,488,3);text('1组内循环：'+g.decision.budget.shells+'壳 × '+g.decision.budget.cores+'芯 = '+g.decision.budget.elements+'支膜芯',455,475,3);text('透析支路仅表汇总，壳口单双出待结构确认',455,465,2.6,'PENDING');text('浓液回客户罐（生产）',150,465,3);text('透析回CIP罐（清洗）',180,440,3);text('浓液回CIP罐（清洗）',180,395,3);
- text('CIP供液：1mm Y型过滤保护后入泵',190,310,2.8);text(g.decision.cipPump==='shared-feed'?'进料泵兼清洗，CIP泵不另设':'独立CIP泵，进料侧反向隔离待核对',112,290,2.8,'PENDING');
- text('内循环：膜组浓液 → 循环泵吸入口 → 膜组',370,68,3);text('浓液调节与分流',645,147,3);text('浓液/批末排放 →',740,98,3);text('透析产品 →',745,514,3);text('CIP罐排液',42,270,3);
- text('图例取自原CAD矢量块；管段计量与接口依据保留为内部属性；未登记的管径、耐压和接口仍待确认，不能沿用模板值。',20,50,3,'PENDING');text('清洗通路已做连通与隔离检查；清洗水力、增压泵停机过流及控制联锁仍待核实。',20,40,3,'PENDING');
+ // The only customer equipment in this verified topology is the feed tank.
+ // Distinguish the owner's scope without inventing a peripheral package.
+ const dashedBox=(x,y,w,h)=>{
+  for(let i=0;i<w;i+=6)for(const Y of [y,y+h])line([x+i,Y],[x+Math.min(i+4,w),Y],'BOUNDARY');
+  for(let i=0;i<h;i+=6)for(const X of [x,x+w])line([X,y+i],[X,y+Math.min(i+4,h)],'BOUNDARY');
+ };
+ dashedBox(49,169,82,49);
+ text('S0 客户范围',85,224,3,'BOUNDARY');
+ const outlet=(x,y,label)=>{
+  poly([[x,y-5],[x+19,y-5],[x+24,y],[x+19,y+5],[x,y+5]],'BOUNDARY',true);
+  text(label,x+2,y-1.3,2.4,'BOUNDARY');
+ };
+ outlet(805,500,'透析液');outlet(805,120,'排料');
+ text('清洗排放',76,281,2.9);
+ text('浓液内循环',442,71,3,'material');
+ text('生产浓液回进料罐',165,464,3,'material');
+ text('清洗透析液回CIP罐',165,439,3,'permeate');
+ text('清洗浓液回CIP罐',165,394,3,'material');
+ // Place arrows on the actual long return runs. Direction comes from the
+ // ordered graph, including when the return bends before reaching a tank.
+ for(const edge of g.connections){
+  if(edge.measurement)continue;
+  for(let i=1;i<edge.points.length;i++){
+   const [x,y]=edge.points[i-1],[X,Y]=edge.points[i];
+   if(y===Y&&Math.abs(X-x)>=120)arrow([x,y],[(x+X)/2,y],edge.stream);
+  }
+ }
  // Position only annotation text; never move equipment, pipe geometry or takeoff.
  // Short filter branches otherwise put a pipe caption over the next filter tag.
  const width=(s,h)=>Array.from(s).reduce((n,c)=>n+h*(c.codePointAt(0)>255?1:.64),0);
@@ -102,8 +174,8 @@ export function createReferenceDxf(g,e){
  // Both lines of a boundary caption move together. Reserve space for each
  // caption before placing the pipe labels, including two ports on one tank.
  for(const {item,anchor:[ax,ay]} of interfaceLabels){
-  const title=short(item.id,20)+' · '+short(item.customerTag||item.equipment,28);
-  const detail=short(item.connectionType,12)+' · '+item.owner+'接口';
+  const title=short(item.customerTag||item.equipment||item.id,28);
+  const detail=[short(item.connectionType,12),item.owner&&item.owner+'接口'].filter(Boolean).join(' · ')||'接口';
   const h=2.75,w=Math.max(width(title,h),width(detail,h));
   const occupied=[...expected.texts.map(bounds),...glyphBounds];
   const candidates=[];
@@ -122,11 +194,18 @@ export function createReferenceDxf(g,e){
   text(title,position[0],position[1],2.2,'BOUNDARY');
   text(detail,position[0],position[1]-7,2.2,'BOUNDARY');
  }
- for(const {part,edge}of pipeLabels){const label=part.metadata.PIPE_ID+' '+part.metadata.DN+' '+part.metadata.PN,h=2.75,w=width(label,h),old=edge.points[Math.floor((edge.points.length-1)/2)],candidates=[[old[0]+2,old[1]+5]];
+ // Keep every measured pipe block. A single caption suffices on both
+ // sides of a straight-through fitting only when all design fields agree.
+ const pipeCaption=part=>[part.metadata.DN,part.metadata.PN,part.metadata.MATERIAL].map(selected).filter(Boolean).join('-')||'规格待确认';
+ const sameRun=(a,b)=>a.edge.stream===b.edge.stream&&a.edge.to===b.edge.from&&
+  ['cipY','perCheck'].includes(b.edge.from)&&
+  ['DN','PN','MATERIAL','WALL'].every(k=>a.part.metadata[k]===b.part.metadata[k]);
+ const captions=pipeLabels.filter(b=>!pipeLabels.some(a=>sameRun(a,b)));
+ for(const {part,edge}of captions){const label=pipeCaption(part),h=3.5,w=width(label,h),old=edge.points[Math.floor((edge.points.length-1)/2)],candidates=[[old[0]+2,old[1]+5]];
   const segments=edge.points.slice(1).map((b,i)=>({a:edge.points[i],b})).sort((s,t)=>Math.hypot(t.b[0]-t.a[0],t.b[1]-t.a[1])-Math.hypot(s.b[0]-s.a[0],s.b[1]-s.a[1]));
   for(const {a,b}of segments){const x=(a[0]+b[0])/2,y=(a[1]+b[1])/2;for(const shift of [0,6,-6,12,-12,18,-18,24,-24]){if(a[0]===b[0])candidates.push([x+3,y+shift],[x-w-3,y+shift]);else candidates.push([x-w/2+shift,y+5],[x-w/2+shift,y-h-3]);}}
   const occupied=[...expected.texts.map(bounds),...glyphBounds,...leaderBounds];
-  const clear=([x,y])=>{const b=bounds({text:label,x,y,h});return b[0]>10&&b[2]<831&&b[1]>55&&b[3]<530&&!occupied.some(o=>overlaps(b,o));};
+  const clear=([x,y])=>{const b=bounds({text:label,x,y,h});return b[0]>10&&b[2]<831&&b[1]>55&&b[3]<530&&!occupied.some(o=>overlaps(b,o))&&!g.connections.some(e=>e.points.slice(1).some((q,i)=>hitsBox(e.points[i],q,b)));};
   let position=candidates.find(clear),leader=null;
   // A short branch can have no room directly beside it. Place only the
   // annotation farther away and point back with a separate TEXT-layer leader.
@@ -145,7 +224,7 @@ export function createReferenceDxf(g,e){
    }
   }
   if(!position)throw Error('管段 '+part.metadata.PIPE_ID+' 的标注位置不足，需人工核对排版；未移动设备或猜测尺寸');
-  text(label,position[0],position[1],2.2,edge.stream);
+  text(label,position[0],position[1],h/1.25,edge.stream);
   if(leader){
    poly(leader,'TEXT');const[a,b]=leader,len=Math.hypot(b[0]-a[0],b[1]-a[1]);
    if(len>0){const ux=(b[0]-a[0])/len,uy=(b[1]-a[1])/len,size=Math.min(1.5,len/3);poly([[a[0]+ux*size-uy*size*.45,a[1]+uy*size+ux*size*.45],a,[a[0]+ux*size+uy*size*.45,a[1]+uy*size-ux*size*.45]],'TEXT');}
@@ -153,49 +232,6 @@ export function createReferenceDxf(g,e){
   }
   expected.pipeLabelBounds.push({pipeId:part.metadata.PIPE_ID,bounds:bounds(expected.texts.at(-1)),occupied,...(leader?{leader:{points:leader,layer:'TEXT',annotationOnly:true}}:{})});
  }
- if(expected.pipeLabelBounds.some(p=>p.leader))text('管段标注引线仅用于定位文字，不表示新增工艺连接。',20,30,2.6,'PENDING');
- // The second sheet is CAD review content, not an added worksheet in either original Excel file.
- let x=900;page(x,'设计依据、部件数量与待确认事项');let y=535;
- const rows=(s,layer='TEXT')=>{const chars=Array.from(s);for(let i=0;i<chars.length;i+=110){if(y<40){x+=900;page(x,'设计核对与联锁（续）');y=535;}text(chars.slice(i,i+110).join(''),x+20,y,3,layer);y-=6;}};
- rows('主要依据：'+(e.primary==='scale'?'规模计算表':'开发建议书')+'；另一表仅作差异核对。以下数量为所选设计范式的提案，非来源文件逐项批准的BOM。');
- for(const key of ['F10','F11','F12','F13','F14','F19','F21','F23','F24','F25','C20']){const f=e.facts.find(f=>f.document===e.primary&&f.key===key&&(f.usable||f.noteSource&&!f.templateReference));if(f)rows(f.label+'：'+f.value+(!f.usable?'（待确认）':'')+' '+(f.unit||'')+' ['+f.source+']');}
- const labels={shells:'选用膜壳数量（只）',cores:'每只膜壳装芯数（支）',elements:'设计膜芯总数（支）',bags:'单袋保安过滤器数量（只；按已知流量）',feedFlow:'进料泵生产设计流量（m³/h）',cipFlow:'清洗实际供液流量（m³/h）',loopFlow:'循环泵生产设计流量（m³/h）',perHousingFlow:'单壳循环流量（m³/h）',cipVolume:'CIP罐表内容积（m³）',pressure:'设备设计最高压力（bar，不是运行压力）'};
- for(const[key,value]of Object.entries(g.decision.budget))rows(labels[key]+' = '+(value===null?'待确认':value));
- for(const spec of g.pumpSpecs){const n=g.nodes.find(n=>n.id===spec.id);rows(n.tag+' '+n.name+'：'+spec.fields.map(f=>f.label+'='+f.value+(f.unit||'')+' ['+f.source+']').join('；'));}
- if(g.projectEquipment){rows('本项目设备明细版本：'+g.projectEquipment.id);rows('设计膜芯用量：'+g.projectEquipment.design.elements+'支（逐壳装芯数求和；不是实装证明）');for(const r of g.projectEquipment.entries.filter(r=>r.configuration==='excluded'))rows('明确不配置：'+r.name+'；'+r.quantityBasis);}
- for(const seg of g.projectEquipment?.segmentPressures||[]){
-  if(seg.pumpHead!==null||seg.peakBar!=null)rows(seg.label+'：'+(seg.pumpHead===null?'生产扬程待确认':'生产路径泵扬程合计 '+seg.pumpHead+' m')+'；'+(seg.workingBar===null?'测点表压待确认':'计算表压 '+Number(seg.workingBar.toFixed(3))+' bar(g)')+(seg.peakBar!=null?'；申报峰值 '+seg.peakBar+' bar(g)':'')+(seg.pressure?'；管段等级 '+seg.pressure:'')+'；'+seg.reason);
- }
- const lab=g.projectEquipment?.labFlux;
- if(lab?.average!=null)rows('实验批次平均通量 '+Number(lab.average.toFixed(3))+' LMH'+(lab.discount!=null?'；设计通量／实验平均通量 '+Number((lab.discount*100).toFixed(2))+'%':''));
- if(coreSpec)rows('膜元件规格：'+coreSpec.model);
- if(shellSpec?.model)rows('膜壳规格：'+shellSpec.model);
- const targetFlux=g.projectEquipment?.selectionReview?.caseDesign?.requiredAverageFlux;
- if(Number.isFinite(targetFlux))rows('按设计装芯面积折算的所需批次平均通量 '+Number(targetFlux.toFixed(2))+' LMH');
- rows('同一类型数量（设计提案）：'+Object.entries(g.nodes.filter(n=>n.tag&&n.owner!=='customer').reduce((m,n)=>(m[n.type]=(m[n.type]||0)+1,m),{})).map(([k,v])=>k+'='+v).join('；'));
- if(semiAutomatic){
-  rows('触摸屏半自动：现场人员操作切换阀和浓液调节阀；触摸屏采集显示，保留传感器与所需泵变频。');
- }
- for(const id of cipReviewIds){
-  const entry=partSpecs.get(id);
-  if(!entry)continue;
-  const part=g.nodes.find(n=>n.id===id);
-  rows(part.tag+' '+part.name+' | 规格 '+(entry.model||'待确认')+' | 材质 '+(entry.material||'待确认'),!entry.material||entry.model.includes('待确认')?'PENDING':'TEXT');
- }
- rows('生产：进料切换开，CIP供液关，浓液回客户罐开，透析产品开，CIP两回液关，排料关。');rows('CIP：客户进料关，CIP供液开，浓液/透析均回CIP罐，客户浓液回流及产品输出关。');rows(semiAutomatic?'阀位为手动工况下的隔离要求；开度、操作步序、阀位检测与泵保护待确认。':'阀门仅表达隔离逻辑；开度、步序、失电位、压差保护及泵启停不作为已验证的PLC程序。');
- if(g.engineeringAudit){
-  rows('水力、泵选型、膜壳接口及联锁核对（缺资料不补默认值）');
-  const status={pass:'该项对照成立',pending:'待确认',fail:'不符合',reference:'仅参考'};
-  const value=v=>v===null||v===undefined?'未确定':typeof v==='number'?Number(v.toFixed(3)):String(v);
-  // Segment duties stay in the internal ledger and CAD attributes, without a detail appendix.
-  for(const c of g.engineeringAudit.checks.filter(c=>!c.pipeDuty)){rows(c.area+' · '+c.label+'：'+value(c.value)+' ['+(status[c.status]||c.status)+']',c.status==='pending'||c.status==='fail'?'PENDING':'TEXT');rows(c.reason);if(c.gap){rows('待确认分类：'+c.gap.categoryLabel+'；需要补充：'+c.gap.requiredDocument,'PENDING');for(const t of c.gap.capabilityLimitations)rows('能力限制：'+t,'PENDING');}if(c.sources.length)rows('依据：'+c.sources.join('；'));}
-  for(const p of g.engineeringAudit.candidates){rows(p.title+'厂家曲线参考候选（非已选型号）：');for(const c of p.options)rows(c.model+'，Q='+c.q+'m³/h 对应H='+value(c.headAtDuty)+'m，配用电机='+c.motorRatedKw+'kW；20℃清水，'+c.rpm+'rpm，表内插值。'+c.sourcePage+'；材质/耐压/NPSH及变频点待确认。','PENDING');}
-  rows('联锁因果矩阵：设计提案，缺失阈值为待确认，不输出PLC控制程序。');
-  for(const il of g.engineeringAudit.interlocks){rows(il.id+' '+il.cause+'；阈值='+value(il.setting)+il.unit,'PENDING');rows('关联位号：'+il.signals.map(id=>g.nodes.find(n=>n.id===id)?.tag||id+'（未确定）').join('、'));rows('动作核对：'+il.effect);rows(il.verification);}
- }
- for(const n of g.questions)rows('待确认：'+n);
- rows('本次执行'+checks.checks.length+'项模式拓扑及配置检查；已知条件未见不符合，资料不足项仍待确认，不表示水力/选型/联锁审签通过。');
- rows('原DWG指纹：'+g.sourceDrawingHash);rows('两表指纹：'+g.sourceHashes.proposal+' / '+g.sourceHashes.scale);rows('适用规则：'+g.decision.ruleIds.join('、')+'；规则包 '+g.referenceHash);
  expected.graph=g;expected.sourceHashes=e.sourceHashes;
  const bytes=Buffer.from(d.stringify());expected.originalDxf=bytes.toString();return {bytes,manifest:expected};
 }
@@ -208,6 +244,35 @@ function canonical(en){
  return null;
 }
 function read(bytes){const raw=bytes.toString(),d=new DxfParser().parseSync(raw),lines=raw.split(/\r?\n/),attributes=new Map();let section='',r=null,parent=null;const end=()=>{if(!r)return;const one=c=>r.pairs.find(p=>p[0]===c)?.[1];if(r.type==='SECTION')section=one(2);if(section==='ENTITIES'){if(r.type==='INSERT'){parent=one(2);attributes.set(parent,{});}else if(r.type==='ATTRIB'&&parent)attributes.get(parent)[one(2)]=decode(one(1));else parent=null;}if(r.type==='ENDSEC')section='';};for(let i=0;i+1<lines.length;i+=2){const c=Number(lines[i].trim()),v=lines[i+1].trim();if(c===0){end();r={type:v,pairs:[]};}else r?.pairs.push([c,v]);}end();return{d,attributes};}
+// Only the native editable template has this coordinate contract. Match ordered
+// vertices in the re-opened file. The manifest still supplies port names and modes.
+function readRoutes(d,graph){
+ const paths=[];
+ function collect(e,layer,dx=0,dy=0){
+  if(e.type!=='LWPOLYLINE'||e.shape||e.vertices.some(p=>p.bulge))return;
+  paths.push({layer,points:e.vertices.map(p=>[p.x+dx,p.y+dy])});
+ }
+ for(const e of d.entities){
+  collect(e,e.layer);
+  if(e.type!=='INSERT'||!e.name.startsWith('ZZ_PIPE_'))continue;
+  const b=d.blocks[e.name];
+  if(!b||e.rotation||(e.xScale??1)!==1||(e.yScale??1)!==1||e.rowCount>1||e.columnCount>1)throw Error('管段块变换或阵列待核对 '+e.name);
+  for(const child of b.entities)collect(child,child.layer==='0'?e.layer:child.layer,e.position.x-(b.position?.x||0),e.position.y-(b.position?.y||0));
+ }
+ for(const node of graph.nodes.filter(n=>n.kind==='membrane'||n.symbol==='袋式过滤器')){
+  const ref=d.entities.find(e=>e.type==='INSERT'&&e.name==='ZZ_REF_'+node.id);
+  if(!ref||!equivalent([ref.position.x,ref.position.y],[node.x,node.y])||ref.rotation||
+     (ref.xScale??1)!==1||(ref.yScale??1)!==1||ref.rowCount>1||ref.columnCount>1)
+    throw Error('回读管口基准变化 '+node.id);
+ }
+ const connections=graph.connections.map(edge=>{
+  const matches=paths.filter(p=>p.layer===edge.stream&&equivalent(p.points,edge.points));
+  if(matches.length!==1)throw Error('回读管线缺失、方向变化或重复 '+edge.from+' → '+edge.to);
+  paths.splice(paths.indexOf(matches[0]),1);
+  return {...edge,points:matches[0].points};
+ });
+ return {...graph,connections};
+}
 export function verifyReferenceReadback(bytes,m){
  const{d,attributes}=read(bytes),issues=[],almost=(a,b)=>Math.abs(a-b)<.001;
  const own=new DxfParser().parseSync(m.originalDxf||'');
@@ -215,7 +280,7 @@ export function verifyReferenceReadback(bytes,m){
  const texts=d.entities.filter(en=>en.type==='TEXT');for(const t of m.texts)if(!texts.some(en=>decode(en.text)===t.text&&en.layer===t.layer&&almost(en.textHeight,t.h)&&almost(en.startPoint.x,t.x)&&almost(en.startPoint.y,t.y)))issues.push('文字缺失：'+t.text.slice(0,30));
  const original=own.entities.filter(en=>canonical(en)).map(en=>[en.layer,canonical(en)]),actual=d.entities.filter(en=>canonical(en)).map(en=>[en.layer,canonical(en)]);if(!sameGeometry(original,actual))issues.push('管线、箭头、交点或图框变化');
  if(d.entities.filter(en=>en.type==='INSERT').length!==m.inserts.length)issues.push('部件块数量变化');if(issues.length)throw Object.assign(Error('工艺图原生回读失败：'+issues.slice(0,4).join('；')),{issues});
- const topology=verifyReferenceGraph(m.graph);return{passed:true,dxfSha256:fingerprint(bytes),editableBlocks:m.inserts.length,attributes:[...attributes.values()].reduce((a,b)=>a+Object.keys(b).length,0),textObjects:texts.length,connections:m.graph.connections.length,pages:m.pages.length,topology,engineeringApproved:false};
+ const actualGraph=readRoutes(d,m.graph),topology=verifyReferenceGraph(actualGraph);return{passed:true,matchedPaths:actualGraph.connections.length,dxfSha256:fingerprint(bytes),editableBlocks:m.inserts.length,attributes:[...attributes.values()].reduce((a,b)=>a+Object.keys(b).length,0),textObjects:texts.length,connections:m.graph.connections.length,pages:m.pages.length,topology,engineeringApproved:false};
 }
 export function renderReferenceSvg(bytes,page){
  const{d}=read(bytes),items=[],colors={material:'#8f7900',permeate:'#1c4ddd',clean:'#c52727',drain:'#777777',instrument:'#238247',EQUIPMENT:'#008b9d',TEXT:'#17394b',FRAME:'#17394b',PENDING:'#ab481d',BOUNDARY:'#ad27bb'};

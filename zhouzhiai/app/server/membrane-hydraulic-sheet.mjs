@@ -1,3 +1,4 @@
+import {isLoopPipe as isLoop} from '../shared/membrane-piping.mjs';
 import {branchByColumn,branchSourceKnown,retentateRatingText} from './membrane-branch-ratings.mjs';
 import {pumpPortReference} from '../shared/membrane-pump-ports.mjs';
 // The case's velocity table describes a duty. The loop takeoff describes a physical circuit.
@@ -23,7 +24,7 @@ function inDuty(pipe,col){
  const assigned='PQR'.includes(col)?pipe.cipClass:pipe.productionClass;
  return assigned?assigned===col:linkDuty[pipe.link]===col;
 }
-const isLoop=p=>['membrane-in','loop-return','loopMix__loopPump'].includes(p.link)||/^(?:feedHeader__shell\d+|shell\d+__retHeader)$/.test(p.link);
+
 function sumRecorded(pipes,key){
  return pipes.length && pipes.every(p=>Number.isFinite(p[key]))?
   Number(pipes.reduce((sum,p)=>sum+p[key],0).toFixed(2)):pending;
@@ -37,7 +38,7 @@ export async function writeHydraulicDesign(ledger,state,write){
   const chosen=selected.length?common(selected.map(p=>p.size)):duty.candidate?.size;
   const missingSize=duty.status==='pending'&&['Q','R'].includes(col)?'缺清洗分流量':pending;
   const conflictingSize=selected.some(p=>Object.values(p.dutyReview||{}).some(d=>d.category===col&&['over-limit','class-mismatch'].includes(d.status)));
-  const dn=inactive?'—':invalid||conflictingSize?pending:explicit('DN')??displayCode(chosen,'DN')??missingSize;
+  const dn=duty.splitIssue?'分流待确认':inactive?'—':invalid||conflictingSize?pending:explicit('DN')??displayCode(chosen,'DN')??missingSize;
   const rated=branchByColumn[col]?selected.filter(branchSourceKnown):selected;
   let pn=inactive?'—':explicit('PN')??displayCode(common(rated.map(p=>p.pressure)),'PN')??pending;
   const ratings=ledger.piping.branchRatings||{};
@@ -55,7 +56,7 @@ export async function writeHydraulicDesign(ledger,state,write){
   for(const size of duty.options){
    const row=size.sourceRef.match(/\d+$/)[0];
    const selectedSize=typeof dn==='number'&&size.size==='DN'+dn;
-   await write(col+row,null,{formula:`IF(COUNT(${col}$71)=1,${col}$71/3600*10^6/(3.14/4*(${size.outerDiameter}-${size.wall}*2)^2),"")`,velocityHighlight:selectedSize});
+   await write(col+row,null,{formula:`IF(${duty.splitIssue&&col==='Q'?'COUNT(Q$71,R$71)=2':`COUNT(${col}$71)=1`},${col}$71/3600*10^6/(3.14/4*(${size.outerDiameter}-${size.wall}*2)^2),"")`,velocityHighlight:selectedSize});
   }
  }
  const suction=pipes.filter(p=>p.link==='suction__feedPump');

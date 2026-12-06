@@ -18,12 +18,23 @@ function returnDesignFlux(values,review,moduleType){
  if(pressure>0&&review.selectionApplication==='水处理'&&['中水','纯水'].includes(values.labMaterial?.trim()))return 5;
  return null;
 }
+// The two independent operating inputs may differ by one displayed tenth.
+// A guideline sizing flux is not an independent operating measurement.
+export function cipFlowsAgree(measured,calculated){
+ const roundoff=Number.EPSILON*Math.max(1,Math.abs(measured),Math.abs(calculated))*4;
+ return Math.abs(measured-calculated)<=.1+roundoff;
+}
 export function knownPipeDesign(values={},review={},moduleType){
  const results=pressureResults(values),selected=review.designBasis,filtrate=selected==='回收率'?results.C16:selected==='浓缩倍率'?results.factorFiltrate:null;
  const permeate=divide(filtrate,number(values.C11)),ledger=equipmentLedger(values,{},review),flow=k=>ledger.pipes.find(p=>p.key===k)?.flow??null;
  const cip=number(review.cipFlow),cipPermeate=number(review.cipPermeateFlow),returnFlux=returnDesignFlux(values,review,moduleType),cleaningPermeate=cipPermeate??(returnFlux!==null&&number(review.shells)!==null&&number(review.cores)!==null&&number(values.F11)!==null?returnFlux*Number(review.shells)*Number(review.cores)*Number(values.F11)/1000:null);
+ const measuredFlux=number(review.cipWaterFlux),areaInputs=[number(review.shells),number(review.cores),number(values.F11)];
+ const calculated=measuredFlux!==null&&areaInputs.every(x=>x>0)?measuredFlux*areaInputs.reduce((a,b)=>a*b,1)/1000:null;
+ const splitIssue=cipPermeate!==null&&calculated!==null&&!cipFlowsAgree(cipPermeate,calculated)?'透析量与通量折算不符':
+  nn(cip)&&nn(cleaningPermeate)&&cip<=cleaningPermeate?'清洗供液须大于透析量':null;
  const flows={J:flow('Feed'),K:permeate,L:flow('LoopA'),M:flow('LoopB'),N:divide(number(values.C15),number(values.C11)),O:nn(flow('Feed'))&&nn(permeate)?flow('Feed')-permeate:null,P:cip,Q:cleaningPermeate,R:nn(cip)&&nn(cleaningPermeate)?cip-cleaningPermeate:null};
- return {returnFlux,revision:basis.revision,source:basis.file,sourceSha256:basis.sha256,designBasis:selected||null,scope:'原表流速尺寸系列的参考选径；不据此确认实际壁厚、压力等级或采购型号',rows:basis.columns.map(c=>{const q=flows[c.column],options=basis.sizes.map(s=>({...s,velocity:velocityAt(q,s.innerDiameter)})),candidate=q>0?options.find(s=>s.velocity!==null&&s.velocity<=c.limit)||null:null;return{...c,flow:q,status:q===null?'pending':q<0?'invalid':q===0?'inactive':candidate?'reference':'out-of-range',candidate,options,reason:q===null?'缺对应工况流量或所选计算依据':q<0?'流量平衡为负，需核对输入':q===0?'已明确流量为0，不按最小管径配置':candidate?'按原表尺寸系列选择首个不超流速上限的参考管径；实际系列和压力另核':'原表尺寸范围不满足要求'};})};
+ return {returnFlux,revision:basis.revision,source:basis.file,sourceSha256:basis.sha256,designBasis:selected||null,scope:'原表流速尺寸系列的参考选径；不据此确认实际壁厚、压力等级或采购型号',rows:basis.columns.map(c=>{if(splitIssue&&['Q','R'].includes(c.column))return {...c,flow:c.column==='Q'?cleaningPermeate:null,status:'invalid',splitIssue,candidate:null,options:basis.sizes.map(s=>({...s,velocity:null})),reason:splitIssue+'，核对后再选回罐管径'};
+ const q=flows[c.column],options=basis.sizes.map(s=>({...s,velocity:velocityAt(q,s.innerDiameter)})),candidate=q>0?options.find(s=>s.velocity!==null&&s.velocity<=c.limit)||null:null;return{...c,flow:q,status:q===null?'pending':q<0?'invalid':q===0?'inactive':candidate?'reference':'out-of-range',candidate,options,reason:q===null?'缺对应工况流量或所选计算依据':q<0?'流量平衡为负，需核对输入':q===0?'已明确流量为0，不按最小管径配置':candidate?'按原表尺寸系列选择首个不超流速上限的参考管径；实际系列和压力另核':'原表尺寸范围不满足要求'};})};
 }
 export function knownCableDesign(ledger,review={}){
  const pumps=ledger.parts.filter(p=>p.type==='PK'),drives=ledger.parts.filter(p=>p.type==='FC');

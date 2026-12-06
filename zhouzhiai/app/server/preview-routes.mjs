@@ -9,6 +9,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import multer from 'multer';
 import ExcelJS from 'exceljs';
+import {tenderDocumentText} from './tender-document-language.mjs';
 import { DATA, ROOT, PYTHON, SERVER } from './config.mjs';
 import { store, getProject, projectDir, uid, save as saveWorkspace } from './store.mjs';
 import { ingest } from './intake.mjs';
@@ -129,7 +130,8 @@ export function installPreview(app) {
   if(!isMember())computerBroker.bindJobs(()=>db.jobs);
   app.use((req,res,next)=>previewResourceAllowed(req,db)?next():res.status(403).json({error:'当前账号未获膜预算平台使用授权'}));
   const membraneAgent=createMembraneAgent({askAI,cancelAI,db,save});
-  installWorkflow(app,{db,save,runBridge,askAI:membraneAgent.run,cancelAI,artifact,fileContext,imageInputs});
+  const tenderRunner=createMembraneAgent({askAI,cancelAI,db,save,specialty:"招投标"});
+  const tender=installWorkflow(app,{db,save,tenderRun:tenderRunner.run,tenderOcr:askAI,runBridge,askAI:membraneAgent.run,cancelAI,artifact,fileContext,imageInputs,exportScheme});
   const prepareWordDraft=async(f,options)=>{const p=await prepareReviewedWord(f.title,f.body,path.join(dir,'word-preflight',options.jobId),options);return {key:p.key,sourceSha256:p.sourceSha256,pdfSha256:p.pdfSha256,...p.check,reused:p.reused};};
   const library=createMaterialLibrary(path.join(dir,'material-library'));
   const assistant=createAssistant({computer:!isMember()&&computerBroker.enabled?computerBroker:null,db,save,askAI,steerAI,cancelAI,pauseAI,artifact,artifactWordPair,fileContext,imageInputs,extractDocument,prepareWordDraft,searchMaterials:library.search,generateImage:(payload,cancelled)=>runBridge(payload,720000,{cancelled})});
@@ -164,8 +166,16 @@ export function installPreview(app) {
   const publicArtifact=({path:_,...f})=>f;
   app.get('/api/preview/state',(req,res)=>{
     const hidden=new Set([...db.sessions,...store.projects].filter(x=>x.archivedAt).map(x=>x.id));
-    const versions=db.versions.filter(v=>!hidden.has(v.projectId));
-    res.json({aiConfigured:providerStatus().provider==='mikoto'&&providerStatus().hasKey,sessions:db.sessions.filter(s=>!s.archivedAt).map(s=>publicAssistantSession(s,cleanAssistantFile)),jobs:db.jobs.filter(j=>!hidden.has(j.sessionId)&&!hidden.has(j.projectId)).map(j=>({...publicAssistantJob(j),files:(j.files||[]).map(publicArtifact)})),versions:versions.map(v=>({...v,outputs:(v.outputs||[]).map(publicArtifact)})),images:db.images.filter(j=>versions.some(v=>v.id===j.versionId)).map(publicArtifact),archived:[...db.sessions.filter(s=>s.archivedAt).map(({id,name,archivedAt})=>({id,name,archivedAt,type:'sessions'})),...store.projects.filter(p=>p.archivedAt).map(({id,name,archivedAt})=>({id,name,archivedAt,type:'projects'}))],provider:providerStatus(),templates:templates.map(t=>({id:t.template_id,name:t.project_name,routes:t.route_tags,count:t.bom.rows.length})),localOnly:!SERVER});
+    const versions=db.versions.filter(v=>!hidden.has(v.projectId)),keys=new Map();
+    const technicalIsCurrent=v=>{
+      if(!v.technical?.sourceKey||v.technical.sourceRevision!==(v.revision||0))return false;
+      if(!keys.has(v.projectId)){
+        const project=store.projects.find(p=>p.id===v.projectId);
+        keys.set(v.projectId,project?tender.currentKey(project):null);
+      }
+      return keys.get(v.projectId)===v.technical.sourceKey;
+    };
+    res.json({aiConfigured:providerStatus().provider==='mikoto'&&providerStatus().hasKey,sessions:db.sessions.filter(s=>!s.archivedAt).map(s=>publicAssistantSession(s,cleanAssistantFile)),jobs:db.jobs.filter(j=>!hidden.has(j.sessionId)&&!hidden.has(j.projectId)).map(j=>({...publicAssistantJob(j),files:(j.files||[]).map(publicArtifact)})),versions:versions.map(v=>({...v,technicalIsCurrent:technicalIsCurrent(v),outputs:(v.outputs||[]).map(publicArtifact)})),images:db.images.filter(j=>versions.some(v=>v.id===j.versionId)).map(publicArtifact),archived:[...db.sessions.filter(s=>s.archivedAt).map(({id,name,archivedAt})=>({id,name,archivedAt,type:'sessions'})),...store.projects.filter(p=>p.archivedAt).map(({id,name,archivedAt})=>({id,name,archivedAt,type:'projects'}))],provider:providerStatus(),templates:templates.map(t=>({id:t.template_id,name:t.project_name,routes:t.route_tags,count:t.bom.rows.length})),localOnly:!SERVER});
   });
   app.post('/api/preview/image/check',async(req,res)=>res.json(await runBridge({action:'image-check'},50000)));
   app.delete('/api/preview/sessions/:id',(req,res)=>{const result=archiveItem(db.sessions.find(s=>s.id===req.params.id),db.jobs);save();res.json(result);});
@@ -198,7 +208,7 @@ export function installPreview(app) {
   app.post('/api/preview/jobs/:id/continue',(req,res)=>res.json(assistant.continue(req.params.id)));
   app.post('/api/preview/projects/:id/files',upload.array('files',12),async(req,res)=>{
     const p=getProject(req.params.id);for(const f of req.files||[]) {try{const name=Buffer.from(f.originalname,'latin1').toString('utf8');const item=await ingest(p,f.path,name);if(known3D(name)){item.status='pending';item.parseNote='原生3D仅归档。请另传装配清单CSV/Excel、尺寸表及导出视图；当前不自动解析几何或算量。';item.text='';}}finally{fs.unlinkSync(f.path);}}
-    const {save:saveMain}=await import('./store.mjs');saveMain();res.json({files:p.files.map(cleanFile)});
+    const {save:saveMain}=await import('./store.mjs');saveMain();if(req.files?.length)tender.start(p);res.json({files:p.files.map(cleanFile)});
   });
   app.post('/api/preview/projects/:id/assemble',async(req,res)=>{
     const p=structuredClone(getProject(req.params.id));
@@ -251,15 +261,22 @@ export function installPreview(app) {
     saveWorkspace();save();res.json(v);
   });
   app.get('/api/preview/versions/:id/cost',(req,res)=>{const v=db.versions.find(v=>v.id===req.params.id);if(!v)throw new Error('版本不存在');res.json(procurementSubtotal(v.rows));});
-  app.post('/api/preview/versions/:id/export',async(req,res)=>{
-    const saved=db.versions.find(v=>v.id===req.params.id);if(!saved)throw new Error('版本不存在');const v=structuredClone(saved);
-    const p=getProject(v.projectId), cost=detailedBudget(v), type=req.body.type;
+  async function exportScheme(versionId,type,brief){
+    const saved=db.versions.find(v=>v.id===versionId);if(!saved)throw new Error('版本不存在');const v=structuredClone(saved);
+    const p=getProject(v.projectId), cost=detailedBudget(v);
+    const sourceKey=tender.currentKey(p),fileIds=p.files.map(f=>f.id);
+    if(v.technical&&brief!==undefined&&(brief!==(v.technical.brief||'')||v.technical.sourceKey!==sourceKey||v.technical.sourceRevision!==(v.revision||0)))throw Error('补充要求、清单或招标解读已变化，请先重新编制投标材料。');
+    if(v.technical&&v.technical.sourceKey!==sourceKey)delete v.technical;
+    if(v.technical&&JSON.stringify(v.technical.sourceFiles)!==JSON.stringify(filesSnapshot(p.files)))delete v.technical;
     if(!['xlsx','docx'].includes(type))throw new Error('仅支持Word和Excel');
+    if(type==='docx'&&v.technical)v.technical=tenderDocumentText(v.technical,p.files);
     const body=`${v.mode==='demo'?'演示样例，非工程结论':'待审核工程初稿'}｜${v.name}｜${v.status==='reviewed'?'清单已人工核对，文件仍需审批':'草稿，不能作为正式报价/投标依据'}\n${v.summary}\n\n初步方案方向\n${v.bomAudit?`部件核对来源：图框${v.bomAudit.frameRef}，${v.bomAudit.title}；原始文件：${v.bomAudit.sources.scale.name}、${v.bomAudit.sources.drawing.name}。待核对数量不沿用模板数量，其他视图未合并。`:directionContext(v.direction)}\n\n详细预算核对\n目标成本：${cost.target??'未记录'}元\n已确认小计：${cost.confirmedSubtotal??'待核对'}元\n项目总预算：${cost.total??'待确认'}\n差额：${cost.delta??'待确认'}元（预算不完整时仅比较已确认部分，不代表低于目标）\n${cost.scope}\n${cost.lines.map(l=>`${l.name}｜${l.parent?'父级不重复计价':l.quantity??'数量待确认'}｜单价${l.unitPrice??'待确认'}｜金额${l.amount??'待确认'}｜${l.source}`).join('\n')}\n${cost.extras.map(e=>`${e.category}：${e.amount??'待确认'}｜${e.source||'依据待补'}`).join('\n')}\n\n投标文件目录\n${v.documents.map(d=>`${d.name}：${d.reason}（${d.status}）`).join('\n')}\n\n技术响应与标书初稿\n${v.technical&&v.technical.sourceRevision===(v.revision||0)?v.technical.sections.map(s=>`${s.title}\n${s.body}`).join('\n\n'):'尚未编制或方案已变化，需重新编制。'}\n\n待确认事项\n${[...v.questions,...(v.technical?.sourceRevision===(v.revision||0)?v.technical.issues:[])].join('\n')}\n\n完整变更记录\n${v.rows.map(r=>`${r.action}｜${r.name}｜${r.quantity??'待确认'} ${r.unit}｜${r.spec}｜${r.reason}｜${r.historyName||'新增'} 行${r.rowIndex??'-'}｜附件${r.bomSource?`${r.bomSource.sourceRef}；${r.bomSource.tags.join('、')||r.bomSource.sourceIds.join('、')||'直接来源待确认'}`:r.fileIds.join(',')||'无证据'}`).join('\n')}`;
     const f=await artifact(p.name+'_'+v.name,type,body,['重组动作','名称','规格','材质','单位','数量','人工核对','历史来源','历史行号','新项目文件','变更依据'],v.rows.map(r=>[r.action,r.name,r.spec,r.material,r.unit,r.quantity??'待确认',r.reviewed?'已核对':'待核对',r.historyName||'新增',r.rowIndex??'',r.fileIds.join(','),r.reason]),'同一方案版本的清单、预算与投标资料初稿；不作为审批完成的正式报价。',null,[{name:'详细预算',columns:['项目','数量','单位','核对单价','核对金额','依据','状态'],rows:[...cost.lines.map(l=>[l.name,l.quantity??'待确认',l.unit,l.unitPrice??'待确认',l.parent?'父级不计价':l.amount??'待确认',l.source,l.note]),...cost.extras.map(e=>[e.category,'','', '',e.amount??'待确认',e.source,e.reviewed?'已核对':'待核对'])]},{name:'方案对比',columns:['指标','值'],rows:[['方案版本',v.name],['初步方向',v.direction?.option.name||'旧版本未记录'],['目标成本',cost.target??'未记录'],['已确认小计',cost.confirmedSubtotal??'待核对'],['完整预算',cost.total??'待确认'],['已确认部分与目标差额',cost.delta??'待确认'],['预算完整',cost.complete?'是':'否'],['口径',cost.scope]]}]);
-    f.sourceRevision=v.revision||0;
-    saved.outputs||=[];saved.outputs.push(f);save();const {path:_,...clean}=f;res.json(clean);
-  });
+    if(sourceKey!==tender.currentKey(p)||(saved.revision||0)!==(v.revision||0)||(v.technical&&saved.technical?.createdAt!==v.technical.createdAt))throw Error('导出期间资料已变化，请重新导出。');
+    f.sourceRevision=v.revision||0;f.tenderKey=sourceKey;f.tenderBrief=v.technical?.brief||'';f.tenderFileIds=fileIds;
+    saved.outputs||=[];saved.outputs.push(f);save();const {path:_,...clean}=f;return clean;
+  }
+  app.post('/api/preview/versions/:id/export',async(req,res)=>res.json(await exportScheme(req.params.id,req.body.type,req.body.brief)));
   app.post('/api/preview/versions/:id/image',(req,res)=>{
     const v=db.versions.find(v=>v.id===req.params.id);if(!v)throw new Error('版本不存在');
     if(req.body.confirmBillable!==true)throw new Error('请确认调用生图服务可能产生费用');

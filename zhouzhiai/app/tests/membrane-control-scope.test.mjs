@@ -87,8 +87,8 @@ test('半自动控制由两表事实贯穿 AI 规划、CAD 属性与拓扑核对
   const readback = verifyReferenceReadback(cad.bytes, cad.manifest);
   assert(readback.passed);
   const labels=cad.bytes.toString('utf8').split(/\r?\n/);
-  const valveRow=labels.find(line=>line.startsWith('关联位号：')&&line.includes('S1VB8101'));
-  assert(valveRow?.includes('S1PIT6101'));
+  assert(!labels.some(line=>line.startsWith('关联位号：')));
+  assert(plan.engineeringAudit.interlocks.some(i=>i.signals.some(id=>plan.nodes.find(n=>n.id===id)?.tag==='S1PIT6101')));
   assert(!labels.some(line=>line.startsWith('信号：')&&line.includes('S1VB8101')));
   assert.equal(cad.manifest.inserts.find(i => i.attrs.PART_ID === 'perCip').attrs.TAG, 'S1VB8101');
   assert.equal(cad.manifest.inserts.find(i => i.attrs.PART_ID === 'cipSelect').attrs.MATERIAL, '316L');

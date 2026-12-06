@@ -4,7 +4,7 @@ import {officePackage,readPart,tags,presentationParts} from './office-package.mj
 import path from 'node:path';
 import {Decimal} from './assistant-decimal.mjs';
 import {parseMarkdown,nodeText} from '../shared/markdown.mjs';
-import {documentTitle} from './preview-document.mjs';
+import {documentTitle,wordTableRows} from './preview-document.mjs';
 import {parseDocumentMarkdown} from './assistant-document-markdown.mjs';
 import {readFormulaCaches} from './office-formula-cache.mjs';
 import {workbookSheets} from './preview-workbook.mjs';
@@ -30,7 +30,7 @@ export async function verifyOfficeContent(file,{format,title,body='',columns=[],
   // documents must retain every planned row and cell boundary as real tables.
   let checkedTables=0,checkedTableCells=0,checkedBlankRuns=0;
   if(preserveFillBlanks){
-   const expected=[];const collect=nodes=>{for(const n of nodes){if(n.type==='table')expected.push(n.children.map(row=>row.children.map(cell=>normalized(visible(cell,null)))));else if(['blockquote','list','listItem'].includes(n.type))collect(n.children||[]);}};collect(blocks);
+   const expected=[];const collect=nodes=>{for(const n of nodes){if(n.type==='table')expected.push(wordTableRows(n).map(row=>row.children.map(cell=>normalized(visible(cell,null)))));else if(['blockquote','list','listItem'].includes(n.type))collect(n.children||[]);}};collect(blocks);
    const actualTables=tags($,'tbl').toArray().map(table=>$(table).children().filter((_i,n)=>n.name?.split(':').at(-1)==='tr').toArray().map(row=>$(row).children().filter((_i,n)=>n.name?.split(':').at(-1)==='tc').toArray().map(cell=>normalized(tags($,'t',$(cell)).toArray().map(n=>$(n).text()).join('')))));
    if(JSON.stringify(expected)!==JSON.stringify(actualTables))fail();
    checkedTables=expected.length;checkedTableCells=expected.reduce((sum,table)=>sum+table.reduce((n,row)=>n+row.length,0),0);

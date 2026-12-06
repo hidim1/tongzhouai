@@ -1,17 +1,18 @@
+import {pumpNames} from '../shared/membrane-equipment.mjs';
 import {pumpLoadEstimate} from '../shared/membrane-pump-rules.mjs';
 // Reuse the existing electrical worksheet and its styles; never add a sheet.
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const num=x=>typeof x==='string'&&x.trim()!==''&&Number.isFinite(Number(x))?Number(x):null;
 export function projectElectrical(xml,state,ledger,nodeType,wrapStyle){
- const names=['输料泵','增压泵1','增压泵2','循环泵1','循环泵2','清洗泵','补水泵','计量泵','碱计量泵'];
+ const names=pumpNames;
  const declaredRows=[3,19,20,27];
- const declared=index=>ledger.entries.find(e=>e.declaredDesign&&e.legacyRow===declaredRows[index]&&e.legacyRow!=null);
- const pumps=names.map((name,index)=>({name,index,parts:ledger.parts.filter(p=>p.type==='PK'&&p.pumpIndex===index)})).filter(p=>p.parts.length||declared(p.index));
+ const declared=index=>ledger.entries.find(e=>e.declaredDesign&&(e.pumpIndex===index||e.legacyRow===declaredRows[index]&&e.legacyRow!=null));
+ const pumps=names.map((name,index)=>({name:index===7&&declared(index)?.name||name,index,parts:ledger.parts.filter(p=>p.type==='PK'&&p.pumpIndex===index)})).filter(p=>p.parts.length||declared(p.index));
  const templates=new Map([...xml.matchAll(/<row\b([^>]*\br="(\d+)"[^>]*)>([\s\S]*?)<\/row>/g)].map(m=>[+m[2],m]));
  function row(number,source,values){const template=templates.get(source);if(!template)throw Error('电气表模板行缺失');const attrs=template[1].replace(/\br="\d+"/,'r="'+number+'"');return '<row'+attrs+'>'+[...template[3].matchAll(/<c\b([^>]*\br="([A-Z]+)\d+"[^>]*?)(?:\s*\/>|>[\s\S]*?<\/c>)/g)].map(m=>{const col=m[2],v=values[col],a=m[1].replace(/\br="[A-Z]+\d+"/,'r="'+col+number+'"').replace(/\s+t="[^"]*"/g,'');return '<c'+a+(typeof v==='string'?' t="inlineStr"':'')+'>'+(v==null?'':typeof v==='object'?'<f>'+esc(v.f)+'</f>':typeof v==='number'?'<v>'+v+'</v>':'<is><t>'+esc(v)+'</t></is>')+'</c>';}).join('')+'</row>';}
  const count=Math.max(pumps.length,1),summary=5+count,grand=summary+1,energy=summary+2,footer=summary+3,rows=[];
  for(let i=0;i<count;i++){
-  const r=i+5,p=pumps[i],idx=p?.index,run=idx===3?num(state.groupsA):idx===4?num(state.groupsB):num(state['pump'+idx+'Count']);
+  const r=i+5,p=pumps[i],idx=p?.index,run=declared(idx)?.pumpDuty?.conflict?null:idx===3?num(state.groupsA):idx===4?num(state.groupsB):num(state['pump'+idx+'Count']);
   // A declared group count must agree with the actual same-ledger pump entities.
   if(p?.parts.length&&run!==null&&run!==p.parts.length)throw Error('电气运行数量与项目泵明细不一致：'+p.name);
   const guard=(deps,f)=>({f:`IF(COUNT(${deps.join(',')})=${deps.length},${f},"")`});

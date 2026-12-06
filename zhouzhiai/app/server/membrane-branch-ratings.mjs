@@ -12,6 +12,12 @@ const sections = {
 
 export const branchSourceKnown = pipe => !/自动参考选径；|本模块案例选径；|CIP工况参考选径；/.test(pipe.source || '');
 
+// The membrane separates the pressure zones. A grade used to look up wall
+// thickness on the permeate side is not evidence of that branch's rating.
+export const provisionalPermeateGrade = pipe =>
+  (pipe.linkInfo?.stream==='permeate'||/^(?:perHeader__|perCheck__|perSelector__|perProduct__|perCip__|product-out$)/.test(pipe.link||'')) &&
+  !branchSourceKnown(pipe);
+
 function rating(records) {
   const grades = [...new Set(records.map(p => p.pressure))];
   return grades.length ? {grade: grades.length === 1 ? grades[0] : null, conflict: grades.length > 1,

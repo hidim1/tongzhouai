@@ -1,3 +1,4 @@
+import {suctionRevision} from './membrane-suction-duty.mjs';
 import {missingArrangementValues} from '../shared/membrane-case-workflow.mjs';
 import {equipmentTagContext} from '../shared/membrane-equipment-tags.mjs';
 import {designScaleForDrawing,projectDocumentIsCurrent,hasUploadedProcessDrawing} from './membrane-project-drawing.mjs';
@@ -25,22 +26,23 @@ export function installFlowDraft(app,{db,save,idle,askAI,cancelAI,convert=submit
   res.set({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; sandbox",'Content-Type':f.mediaType});if(f.key==='preview.svg')res.sendFile(target);else res.download(target,f.name);
  });
  app.post(base+'/:draftId/cancel',async(req,res)=>{const p=getProject(req.params.id),j=get(p,req.params.draftId);if(j.status==='running'){j.status='cancelled';j.phase='已停止生成';j.completedAt=new Date().toISOString();save();await stopFlowDraft(j.id);}res.json(clean(j));});
- app.post(base,upload,async(req,res)=>{
-  const p=getProject(req.params.id);if(hasUploadedProcessDrawing(p))throw Object.assign(Error('本项目已上传工艺流程图，请直接核对部件与数量，不再生成流程图'),{status:409});const primary=req.body.primary||'scale',engineeringInputs=normalizeEngineeringInputs(typeof req.body.engineeringInputs==='string'?JSON.parse(req.body.engineeringInputs):req.body.engineeringInputs||{});let proposal=req.files?.proposal?.[0],scale=req.files?.scale?.[0],inputKeys=null,projectContext=null;
-  if(req.body.proposalDocumentId||req.body.scaleDocumentId){
-   if(proposal||scale||typeof req.body.proposalDocumentId!=='string'||typeof req.body.scaleDocumentId!=='string')throw Error('两表来源选择无效');
+ async function draw(idOfProject,body,files){
+  const p=getProject(idOfProject);if(hasUploadedProcessDrawing(p))throw Object.assign(Error('本项目已上传工艺流程图，请直接核对部件与数量，不再生成流程图'),{status:409});const primary=body.primary||'scale',engineeringInputs=normalizeEngineeringInputs(typeof body.engineeringInputs==='string'?JSON.parse(body.engineeringInputs):body.engineeringInputs||{});let proposal=files?.proposal?.[0],scale=files?.scale?.[0],inputKeys=null,projectContext=null;
+  if(body.proposalDocumentId||body.scaleDocumentId){
+   if(proposal||scale||typeof body.proposalDocumentId!=='string'||typeof body.scaleDocumentId!=='string')throw Error('两表来源选择无效');
    if(!p.stepOne||p.stepOne.confirmedHash!==fingerprint(Buffer.from(engineeringKey(normalizeStepOne(p.stepOne.draft)))))throw Object.assign(Error('请先确认当前步骤一，再生成本项目流程图'),{status:409});
    const load=(id,kind)=>{const d=p.stepOneFiles?.exports?.find(d=>d.id===id&&d.kind===kind);if(!d)throw Object.assign(Error('本项目生成的两表不存在'),{status:404});if(!projectDocumentIsCurrent(p,d))throw Object.assign(Error('步骤一已修改，请重新生成两表再绘图'),{status:409});const buffer=fs.readFileSync(d.path);if(fingerprint(buffer)!==d.sha256)throw Error('生成的两表指纹变化');return{buffer,originalname:kind+'.xlsx',document:d};};
-   proposal=load(req.body.proposalDocumentId,'proposal');scale=load(req.body.scaleDocumentId,'scale');if(proposal.document.nodeId!==scale.document.nodeId)throw Error('两表不是同一个工艺节点，不能混用');
+   proposal=load(body.proposalDocumentId,'proposal');scale=load(body.scaleDocumentId,'scale');if(proposal.document.nodeId!==scale.document.nodeId)throw Error('两表不是同一个工艺节点，不能混用');
    if (scale.document.costWriteback) {
     scale = load(designScaleForDrawing(p, scale.document).id, 'scale');
    }
    const d=p.stepOne?.draft,node=d?.processRoutes?.nodes?.find(n=>n.id===scale.document.nodeId);if(!d||!node)throw Error('步骤一工艺节点不存在');inputKeys=[...Object.entries(d.values||{}),...Object.entries(node.values||{}),...Object.entries({...node.review?.values,...missingArrangementValues(node)})].filter(([,v])=>typeof v==='string'&&v.trim()).map(([k])=>k);projectContext={tagContext:equipmentTagContext(d,node),designBasis:node.review?.values?.designBasis||null,nodeId:node.id,sourceRevision:p.stepOne.revision,source:'本项目已确认的步骤一'};
   }
   if(!proposal||!scale||![proposal,scale].every(f=>f.originalname.toLowerCase().endsWith('.xlsx')&&f.buffer.subarray(0,4).equals(Buffer.from([80,75,3,4])))||!['proposal','scale'].includes(primary))throw Error('请选择开发建议书、规模计算表 .xlsx 和主要绘图依据');
-  const inputKey=fingerprint(Buffer.from([FLOW_REVISION,primary,fingerprint(proposal.buffer),fingerprint(scale.buffer),JSON.stringify(inputKeys?.toSorted()||null),JSON.stringify(projectContext),JSON.stringify(engineeringInputs)].join(':'))),prior=db.jobs.find(j=>j.projectId===p.id&&j.type==='flow-draft'&&j.inputKey===inputKey&&['running','completed','needs-input'].includes(j.status));if(prior)return res.json({...clean(prior),duplicate:true});idle(p.id);
+  const drawingRevision=Object.keys(engineeringInputs).some(k=>k.startsWith('npsh'))?FLOW_REVISION+'-'+suctionRevision:FLOW_REVISION;
+  const inputKey=fingerprint(Buffer.from([drawingRevision,primary,fingerprint(proposal.buffer),fingerprint(scale.buffer),JSON.stringify(inputKeys?.toSorted()||null),JSON.stringify(projectContext),JSON.stringify(engineeringInputs)].join(':'))),prior=db.jobs.find(j=>j.projectId===p.id&&j.type==='flow-draft'&&j.inputKey===inputKey&&['running','completed','needs-input'].includes(j.status));if(prior)return {...clean(prior),duplicate:true};idle(p.id);
   if(db.jobs.filter(j=>j.projectId===p.id&&j.type==='flow-draft').length>=10)throw Error('本项目已保留10轮初稿，请另建项目继续');
-  const j={id:'flow-draft-'+randomUUID(),type:'flow-draft',projectId:p.id,status:'running',phase:'正在读取两表技术参数',primary,inputKey,engineeringInputs,createdAt:new Date().toISOString(),sources:{proposal:{name:'开发建议书.xlsx',sha256:fingerprint(proposal.buffer)},scale:{name:'规模计算表.xlsx',sha256:fingerprint(scale.buffer)}},operations:[],files:[]};const dir=folder(p,j);fs.mkdirSync(dir,{recursive:true,mode:0o700});for(const[k,f]of [['proposal',proposal],['scale',scale]])fs.writeFileSync(path.join(dir,k+'.xlsx'),f.buffer,{flag:'wx',mode:0o400});db.jobs.push(j);save();res.json(clean(j));
+  const j={id:'flow-draft-'+randomUUID(),type:'flow-draft',projectId:p.id,status:'running',phase:'正在读取两表技术参数',primary,inputKey,engineeringInputs,createdAt:new Date().toISOString(),sources:{proposal:{name:'开发建议书.xlsx',sha256:fingerprint(proposal.buffer)},scale:{name:'规模计算表.xlsx',sha256:fingerprint(scale.buffer)}},operations:[],files:[]};const dir=folder(p,j);fs.mkdirSync(dir,{recursive:true,mode:0o700});for(const[k,f]of [['proposal',proposal],['scale',scale]])fs.writeFileSync(path.join(dir,k+'.xlsx'),f.buffer,{flag:'wx',mode:0o400});db.jobs.push(j);save();
   const controller=new AbortController(),a={controller,aiIds:[],cancelAI};active.set(j.id,a);const started=Date.now(),timer=setTimeout(()=>{controller.abort();void Promise.all(a.aiIds.map(cancelAI));},10*60*1000);timer.unref?.();
   const check=()=>{if(controller.signal.aborted||j.status!=='running')throw Error('任务已停止或超过本轮时限');getProject(p.id);};
   const phase=s=>{check();j.phase=s;save();},write=(name,value)=>fs.writeFileSync(path.join(dir,name),typeof value==='string'||Buffer.isBuffer(value)?value:JSON.stringify(value,null,2),{mode:0o600});
@@ -61,5 +63,8 @@ export function installFlowDraft(app,{db,save,idle,askAI,cancelAI,convert=submit
    j.files=outputs.map(([key,name,mediaType])=>{const b=fs.readFileSync(path.join(dir,key));return{key,name,mediaType,sha256:fingerprint(b),size:b.length,url:base.replace(':id',p.id)+'/'+j.id+'/files/'+key};});j.status='completed';j.phase='初稿与设计核对已生成，'+(evidence.engineeringAudit.counts.pending||0)+'项待确认，已列资料/能力分类及补充清单；不作执行图审签';
   }catch(e){if(j.status==='running'){j.status=controller.signal.aborted?'cancelled':'failed';j.error=publicError(e.message);j.phase='本轮未交付，原件和诊断记录已保留';write('failure.json',{message:publicError(e.message),issues:e.issues,at:new Date().toISOString()});}}
   finally{clearTimeout(timer);active.delete(j.id);j.elapsedMs=Date.now()-started;j.completedAt??=new Date().toISOString();save();}})();
- });
+  return clean(j);
+ }
+ app.post(base,upload,async(req,res)=>res.json(await draw(req.params.id,req.body,req.files)));
+ return draw;
 }

@@ -10,7 +10,7 @@ export function memberRouteAllowed(req,user){
   if(!membraneRouteAllowed(req,user)||!knowledgeRouteAllowed(req,user))return false;
   const p=req.path,m=req.method;
   if(p==='/api/bootstrap')return ['GET','HEAD'].includes(m);
-  if(['/api/knowledge/status','/api/knowledge/tips'].includes(p))return ['GET','HEAD'].includes(m);
+  if(['/api/knowledge/status','/api/knowledge/tips','/api/knowledge/graph','/api/knowledge/page'].includes(p))return ['GET','HEAD'].includes(m);
   if(p==='/api/knowledge/questions')return ['GET','HEAD','POST'].includes(m);
   if(p==='/api/knowledge/questions/stop')return m==='POST';
   if(/^\/api\/preview\/(?!image\/check)/.test(p))return true;

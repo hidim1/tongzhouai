@@ -10,6 +10,13 @@ const font='Microsoft YaHei';
 // Latin characters and digits use about half. Character counts alone squeeze
 // short Chinese labels while reserving too much space for numeric columns.
 function textWidth(text,size){return [...String(text)].reduce((n,c)=>n+(/\p{Script=Han}|[\u3000-\u303f\uff01-\uff60]/u.test(c)?1:/[MW@%]/.test(c)?.85:/\s/.test(c)?.3:.53)*size*10,0);}
+// Markdown permits short rows. Pad only trailing blanks, retaining every
+// supplied cell, including content beyond the width of the original header.
+export function wordTableRows(table){
+ const width=table.children.reduce((n,row)=>Math.max(n,row.children.length),0);
+ if(width>8)throw Error('Word表格列数过多，请拆分或改为Excel交付');
+ return table.children.map(row=>({...row,children:Array.from({length:width},(_,i)=>row.children[i]??{type:'tableCell',children:[]})}));
+}
 function tableLayout(node,pageWidth,design){
  const rows=node.children.map(r=>r.children.map(nodeText)),count=rows[0]?.length||0,padding=count>=6?110:150;
  // Long evidence paragraphs need more width than short labels. A hard cap at
@@ -48,7 +55,8 @@ export function documentChildren(title,body,{pageWidth=9360,design=officeDesign(
  title=documentTitle(title);
  const naturalLines=adaptiveLayout&&design.purpose==='brief';
  const tree=adaptiveLayout?parseDocumentMarkdown(body):parseMarkdown(body),children=omitTitle?[]:[new Paragraph({text:title,heading:HeadingLevel.TITLE})];let listId=0;
- function blocks(nodes,level=0,list=null){for(const n of nodes||[]){
+ function blocks(nodes,level=0,list=null){for(const original of nodes||[]){
+  const n=original.type==='table'?{...original,children:wordTableRows(original)}:original;
   if(n.type==='heading'){
    if(!omitTitle&&n.depth===1&&nodeText(n).trim()===title.trim())continue;
    children.push(new Paragraph({children:runs(n.children),heading:[HeadingLevel.HEADING_1,HeadingLevel.HEADING_2,HeadingLevel.HEADING_3][Math.min(2,n.depth-1)],keepNext:true}));
@@ -62,7 +70,6 @@ export function documentChildren(title,body,{pageWidth=9360,design=officeDesign(
   else if(n.type==='listItem')blocks(n.children,level,list);
   else if(n.type==='table'){
    const rows=n.children.map(r=>r.children.map(nodeText)),count=rows[0]?.length||0;
-   if(count>8)throw Error('Word表格列数过多，请拆分或改为Excel交付');
    const weights=Array.from({length:count},(_,i)=>Math.max(4,Math.min(30,Math.max(...rows.map(r=>[...r[i]].length))))),total=weights.reduce((a,b)=>a+b,0);
    const {padding,widths,heights,keepTogether}=adaptiveLayout?tableLayout(n,pageWidth,design):{padding:150,widths:weights.map(w=>Math.round(pageWidth*w/total)),heights:rows.map(()=>Infinity),keepTogether:false};
    const border={style:'single',size:4,color:'D9D9D9'};

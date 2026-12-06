@@ -5,7 +5,7 @@ const decode=s=>String(s).replace(/&(?:amp|lt|gt|quot|apos);/g,c=>({'&amp;':'&',
 export async function worksheetPaths(zip){const w=await zip.file('xl/workbook.xml').async('string'),r=await zip.file('xl/_rels/workbook.xml.rels').async('string'),out=new Map();for(const m of w.matchAll(/<sheet\b([^>]+)\/?\s*>/g)){const name=decode(m[1].match(/\bname="([^"]+)"/)?.[1]),id=m[1].match(/\br:id="([^"]+)"/)?.[1],rel=[...r.matchAll(/<Relationship\b([^>]+)\/?\s*>/g)].find(m=>m[1].match(/\bId="([^"]+)"/)?.[1]===id),target=rel?.[1].match(/\bTarget="([^"]+)"/)?.[1];if(target)out.set(name,target.startsWith('/')?target.slice(1):'xl/'+target);}return out;}
 // Each worksheet is indexed once per hash operation. Keep the first cell for a
 // repeated address, matching the previous per-reference XML search exactly.
-function worksheetCells(xml){
+export function worksheetCells(xml){
  const cells=new Map();
  for(const m of xml.matchAll(/<c\b([^>]*?)\s*\/>|<c\b([^>]*?)>([\s\S]*?)<\/c>/g)){
   const attributes=m[1]??m[2],address=attributes.match(/\br="([^"]+)"/)?.[1];

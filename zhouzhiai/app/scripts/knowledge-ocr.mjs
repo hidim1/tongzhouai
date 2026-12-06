@@ -9,7 +9,7 @@ function execute(argv){return new Promise((resolve,reject)=>{
  child.stderr.on('data',b=>{tail=(tail+b).slice(-800);});child.on('error',()=>{clearTimeout(timer);reject(Error('LOCAL_OCR_UNAVAILABLE'));});child.on('exit',code=>{clearTimeout(timer);code?reject(Error('LOCAL_OCR_FAILED '+tail)):resolve();});
 });}
 async function worker(){
- while(true){const task=store.claimOCR();if(!task)return;let temp;
+ while(true){const task=store.claimOCR(args.hash);if(!task)return;let temp;
   try{
    const relative=task.locations.find(p=>{try{knowledgeFile(store.dataDir,p);return true;}catch{return false;}});if(!relative)throw Error('OCR_ORIGINAL_MISSING');
    const file=knowledgeFile(store.dataDir,relative),stat=fs.statSync(file),signature=stat.size+':'+stat.mtimeMs;
@@ -23,5 +23,5 @@ async function worker(){
   console.log(JSON.stringify(store.ocrStatus()));
  }
 }
-try{console.log(JSON.stringify(store.queueOCR()));await Promise.all(Array.from({length:concurrency},worker));const status=store.ocrStatus();console.log(JSON.stringify({complete:true,...status}));if(status.failed)process.exitCode=2;}
+try{console.log(JSON.stringify(store.queueOCR(args.hash)));await Promise.all(Array.from({length:concurrency},worker));const status=store.ocrStatus();console.log(JSON.stringify({complete:true,...status}));if(args.hash?store.db.prepare("SELECT 1 FROM ocr_jobs WHERE blob_sha256=? AND status='failed'").get(args.hash):status.failed)process.exitCode=2;}
 finally{store.close();}

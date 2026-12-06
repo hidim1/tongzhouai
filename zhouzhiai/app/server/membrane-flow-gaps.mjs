@@ -37,13 +37,25 @@ export function classifyEngineeringGaps({e,inputs,checks,candidates,calculatedNp
  const rows=checks.filter(c=>c.status==='pending').map(c=>{
   let keys=[...(requirements[c.id]||[])],missing=[],available=[],limitations=[],document=docs[c.id]||c.reason,category='missing-data';
   if(['cip-return','cip-cf','cip-conditions'].includes(c.id)&&!present('cipPermeateFlow')&&!present('cipWaterFlux'))missing.push({key:'cipPermeateFlow|cipWaterFlux',label:'清洗实际透析流量，或本压力下纯水通量（择一有据）',where:'清洗水力资料'});
+  const duty=c.id.match(/^pump-(\d+)-duty-power$/);
+  if(duty&&c.duty){
+   const prefix='pump'+duty[1],d=c.duty;
+   for(const [suffix,label,ok,unit] of [['Flow','工况流量',d.flowM3h>0,'m³/h'],['Head','工况扬程',d.headM>0,'m'],['Power','配套额定功率',d.ratedKw>0,'kW'],['Source','同工况选型依据',d.hasBasis,'']]){
+    const key=prefix+suffix,f=fact(key);
+    if(ok&&f)available.push({label,value:f.value,unit,source:f.source});
+    else missing.push({key,label,unit,where:'步骤一 → 本模块设计核对 → 卷式膜泵选型'});
+   }
+   if(d.standard)available.push({label:'南方手册同型号标配电机（仅对照）',value:d.standard.ratedKw,unit:'kW',source:d.standard.model+' '+d.standard.source+' '+d.standard.sourcePage});
+   document=d.differs?'项目配套功率与同型号手册标配不同。核实额定值及厂家，特殊配置请提供选型单或试验依据。':'补齐所缺工况和配套功率依据，按项目选型单或试验记录核实。';
+   if(!missing.length)category='verification-required';
+  }
   const pump=c.id.match(/^pump-(\d+)-(curve|motor|pressure|material)$/);
   const sourceNeeds={'loop-head':['cores','pump3Head'],'feed-initial2':['twofoldFlux','shells','cores','F11'],'selected-basis':['designBasis']};
   for(const key of sourceNeeds[c.id]||[]){const f=fact(key),labels={cores:'选用膜壳装芯数',pump3Head:'循环泵本工况扬程',twofoldFlux:'实验浓缩2倍点通量',shells:'选用膜壳数量',F11:'单支有效膜面积',designBasis:'本次设计依据（浓缩倍率或回收率）'};if(key==='designBasis'&&e.projectContext?.designBasis)available.push({label:labels[key],value:e.projectContext.designBasis,source:e.projectContext.source||'已确认步骤一'});else if(f)available.push({label:f.label,value:f.value,unit:f.unit,source:f.source});else missing.push({key,label:labels[key],where:'步骤一 → 本工艺模块设计核对'});}
   if(pump){const index=Number(pump[1]),type=pump[2],p=candidates.find(p=>p.pumpIndex===index),m=p?.modelEvidence;
    const expected=type==='curve'?['Model','Flow','Head']:type==='motor'?['Model','Power']:['Model'];
    for(const suffix of expected){const f=fact('pump'+index+suffix);if(!f)missing.push({key:'pump'+index+suffix,label:(p?.title||'泵')+({Model:'已选完整型号',Flow:'设计核对流量',Head:'设计核对扬程',Power:'已选配用电机额定功率'}[suffix]),where:'步骤一 → 本工艺模块设计核对 → 卷式膜泵选型'});else available.push({label:f.label,value:f.value,unit:f.unit,source:f.source});}
-   if(type==='pressure'){const declared=fact('pump'+index+'CasingPressure');if(declared)available.push({label:'本区段所需壳体耐压',value:declared.value,unit:'bar',source:declared.source});else keys.push(({0:'feedCasingPressure',1:'boostCasingPressure',3:'loopCasingPressure'})[index]);if(m?.state==='recognized'&&['1','3','5','10','15','20'].includes(m.family)){const connection=fact('pump'+index+'Connection');if(connection)available.push({label:'已确认泵连接形式',value:connection.value,source:connection.source});else missing.push({key:'pump'+index+'Connection',label:(p?.title||'泵')+'已确认连接形式',where:'步骤一 → 本模块设计核对 → 卷式膜泵选型'});document='手册正文4–5页已有按系列和连接形式区分的耐压表；先在本模块泵型号下明确连接形式，再核对所需区段耐压。未列组合或其他形式保持待确认，特殊订货需另有厂家证明。';}}
+   if(type==='pressure'){const declared=fact('pump'+index+'CasingPressure');const inputKey=({0:'feedCasingPressure',1:'boostCasingPressure',3:'loopCasingPressure'})[index];if(inputKey&&present(inputKey))keys.push(inputKey);else if(declared)available.push({label:'本区段所需壳体耐压',value:declared.value,unit:'bar',source:declared.source});else if(inputKey)keys.push(inputKey);else missing.push({key:'pump'+index+'CasingPressure',label:(p?.title||'泵')+'所需壳体耐压',unit:'bar',where:'步骤一 → 本模块设计核对 → 卷式膜泵选型'});if(m?.state==='recognized'&&['1','3','5','10','15','20'].includes(m.family)){const connection=fact('pump'+index+'Connection');if(connection)available.push({label:'已确认泵连接形式',value:connection.value,source:connection.source});else missing.push({key:'pump'+index+'Connection',label:(p?.title||'泵')+'已确认连接形式',where:'步骤一 → 本模块设计核对 → 卷式膜泵选型'});document='手册正文4–5页已有按系列和连接形式区分的耐压表；先在本模块泵型号下明确连接形式，再核对所需区段耐压。未列组合或其他形式保持待确认，特殊订货需另有厂家证明。';}}
    if(type==='material'){keys.push('density','viscosity');document='完整订货型号、厂家过流部件及机封材料确认、本工况物性/温度/药剂兼容证明。已填泵材质要求不是厂家供货证明。';for(const key of ['F19','F26']){const f=fact(key);if(f)available.push({label:f.label+'（仅要求/管路密封）',value:f.value,source:f.source});}}
    else if(['unstructured-family','unread-model'].includes(m?.state))limitations.push(m.reason);
    else if(m?.state==='manual-missing')document=m.reason+' 需Q-H、配用电机、允许压力/温度和机封资料。不得用CDM/CDMF手册替代HS/AS或其他型号。';
@@ -53,7 +65,12 @@ export function classifyEngineeringGaps({e,inputs,checks,candidates,calculatedNp
   if(c.id==='pump-npsh'){
    if(!present('npshr')){missing.push(missingField('npshr'));const refs=candidates.filter(p=>p.npshReference);for(const p of refs){const r=p.npshReference;available.push({label:p.title+'手册NPSH参考区间（非项目NPSHr）',value:r.readingRange.join('–'),unit:r.unit,source:r.source+'；'+r.conditions});}limitations.push(refs.length?'95系列已接入带坐标读取区间的手册参考；尚未将单一NPSHa/NPSHr绑定到具体泵入口与实际介质/转速条件，不自动代填或判安全裕量。':'既有手册曲线已提供，但本次型号或流量未匹配已接入的95系列参考；其他曲线尚未可靠结构化，不借用其他系列、不读图猜点。');}
    if(!present('npsha')&&calculatedNpsha===null)for(const k of ['npshPb','density','npshStaticHead','npshSuctionLoss','npshVapourHead'])if(!present(k))missing.push(missingField(k));
-   if(present('npsha')||calculatedNpsha!==null)available.push({label:'本工况NPSHa',value:inputs.npsha??calculatedNpsha,unit:'m',source:present('npsha')?'核对栏明确填写':'所填现场吸入条件计算'});
+   for(const field of missing)field.where=field.key==='npshr'?'厂家曲线或选型单，注明泵型、转速和可能最大流量':'同一吸入口的现场工况记录，也可提供已核实的有效汽蚀余量';
+   for(const k of ['npshPb','density','npshStaticHead','npshSuctionLoss','npshVapourHead'])if(present(k))available.push({label:info[k].label,value:inputs[k],unit:info[k].unit,source:'本次核对输入'});
+   if(present('npsha'))available.push({label:'本工况NPSHa',value:inputs.npsha,unit:'m',source:'核对栏明确填写'});
+   if(calculatedNpsha!==null)available.push({label:'本工况NPSHa',value:calculatedNpsha,unit:'m',source:'所填现场吸入条件计算'});
+   if(present('npshr'))available.push({label:'所填NPSHr',value:inputs.npshr,unit:'m',source:'本次核对输入，须与具体泵、转速及可能最大流量对应'});
+   if(c.suction?.maximumLift!=null)available.push({label:'按最小安全余量计算的最大吸程',value:c.suction.maximumLift,unit:'m',source:'南方泵业 CDM/CDMF 手册第5页，负值表示需正进口水头'});
   }
   for(const key of keys){if(!present(key))missing.push(missingField(key));else available.push({label:info[key]?.label||key,value:inputs[key],unit:info[key]?.unit||'',source:checks.find(c=>c.pumpDuty?.inputSources?.[key])?.pumpDuty.inputSources[key].source||'本轮核对资料明确填写'});}
   if(c.id==='booster-duty'){const f=fact('pump1Head');if(!f)missing.push({key:'pump1Head',label:'增压泵本工况扬程',where:'步骤一 → 卷式膜泵选型'});else available.push({label:f.label,value:f.value,source:f.source});for(const o of e.sourceObservations||[])if(o.key==='labDensity')available.push({...o,label:o.label+'（原始来源，适用工况未确认）'});}

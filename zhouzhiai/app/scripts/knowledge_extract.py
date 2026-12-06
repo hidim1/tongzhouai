@@ -88,7 +88,23 @@ def extract_office(file):
                 root = safe_xml(z, part)
                 text = paragraph_text(root)
                 units.append(unit(len(units) + 1, 'document', '正文' if part == 'word/document.xml' else part, text, {'part': part}))
-            return result(units, ['提取正文、表格内文字及可用页眉页脚、脚注；不代表已识别嵌入图片或核对实际页码版式。'])
+            # Keep screenshots separate from the native paragraphs and their offsets.
+            if 'word/_rels/document.xml.rels' in names:
+                rels = relationships(z, 'word/_rels/document.xml.rels')
+                seen = set()
+                for node in safe_xml(z, 'word/document.xml').iter():
+                    if local_name(node.tag) != 'blip':
+                        continue
+                    rid = next((v for k, v in node.attrib.items() if local_name(k) == 'embed'), '')
+                    target = rels.get(rid, '')
+                    if not target:
+                        continue
+                    asset = part_target('word/', target)
+                    if asset in seen or not asset.startswith('word/media/') or Path(asset).suffix.lower() not in ('.png', '.jpg', '.jpeg', '.tif', '.tiff', '.bmp'):
+                        continue
+                    seen.add(asset)
+                    units.append(unit(len(units)+1, 'image', '正文插图 '+str(len(seen)), '', {'part': asset}))
+            return result(units, ['原文和正文插图分别登记；图中文字经识别后单独核对。'])
         if file.suffix.lower() == '.pptx':
             presentation = safe_xml(z, 'ppt/presentation.xml')
             rels = relationships(z, 'ppt/_rels/presentation.xml.rels')

@@ -13,6 +13,19 @@ const error=(message,status=409)=>Object.assign(Error(message),{status});
 export function hasUploadedProcessDrawing(p){return records(p).length>0;}
 export function uploadedDrawingSource(p,id){const list=records(p),d=id?list.find(d=>d.id===id):list.at(-1);if(!d)throw error('请先上传工艺流程图',400);if(d.id!==list.at(-1)?.id)throw error('工艺流程图已更新，请使用当前上传版本');const file=path.join(directory(p),d.id+d.extension);return{...d,path:file,buffer:checkedFile(file,d.sha256,d.name).buffer};}
 function checkedFile(file,sha256,name){if(!fs.existsSync(file))throw error('已关联文件不存在，请重新上传或生成');const buffer=fs.readFileSync(file);if(fingerprint(buffer)!==sha256)throw error('已关联文件指纹变化，请重新上传或生成');return{buffer,originalname:name,size:buffer.length};}
+// A prior pressure-zone or instrument rule may change the export without changing
+// the user's inputs. Only the active, hash-verified adoption and its exact
+// source may retain that old fingerprint. Never revive an unadopted draft.
+function retainedExportPair(files,nodeId,previous){
+ const accepted=files?.exports?.find(doc=>doc.id===files.activeScaleDocumentId);
+ if(!accepted?.costWriteback?.listHash||accepted.kind!=='scale'||accepted.nodeId!==nodeId||!previous.has(accepted.fingerprint))return [];
+ const root=files.exports.find(doc=>doc.kind==='scale'&&!doc.costWriteback&&doc.nodeId===nodeId&&
+  doc.fingerprint===accepted.fingerprint&&doc.sha256===accepted.costWriteback.rootScaleSha256);
+ if(!root)return [];
+ const pair=[accepted,root];
+ if(!pair.every(doc=>fingerprint(fs.readFileSync(doc.path))===doc.sha256))return [];
+ return pair;
+}
 export function projectDocumentIsCurrent(p,d,expected=new Map()){
  if(!d||!['proposal','scale'].includes(d.kind))return false;
  // Legacy records without a fingerprint cannot be reused across revisions.
@@ -25,9 +38,21 @@ export function projectDocumentIsCurrent(p,d,expected=new Map()){
  const key=d.kind+':'+d.nodeId;
  try{if(!expected.has(key)){
   const draft=normalizeStepOne(p.stepOne.draft),count=Number(draft.values.F5)||draft.processRoutes.nodes.length,node=draft.processRoutes.nodes.slice(0,count).find(n=>n.id===d.nodeId&&n.type);if(!node)return false;
-  const templateHash=fingerprint(fs.readFileSync(new URL('./templates/membrane-step-one/'+d.kind+'.xlsx',import.meta.url))),ledger=buildProjectEquipment(draft,node,p.projectEquipmentPricing,currentSourceBackfill(p,draft,node)),requests=draft.processRoutes.nodes.filter(n=>n.type).length===1?[node.id,null]:[node.id];
-  expected.set(key,new Set(requests.map(nodeId=>projectDocumentFingerprint({kind:d.kind,draft,templateHash,nodeId,ledger}))));
- }return expected.get(key).has(d.fingerprint);}catch{return false;}
+  const templateHash=fingerprint(fs.readFileSync(new URL('./templates/membrane-step-one/'+d.kind+'.xlsx',import.meta.url))),compatibility={},ledger=buildProjectEquipment(draft,node,p.projectEquipmentPricing,currentSourceBackfill(p,draft,node),compatibility),requests=draft.processRoutes.nodes.filter(n=>n.type).length===1?[node.id,null]:[node.id];
+  const fingerprints=(equipment,priorInstrumentFormat=false,priorBagFormat=false)=>new Set(requests.map(nodeId=>projectDocumentFingerprint({kind:d.kind,draft,templateHash,nodeId,ledger:equipment,priorInstrumentFormat,priorBagFormat})));
+  expected.set(key,fingerprints(ledger));
+  if(d.kind==='scale'){
+   const previous=new Set([...fingerprints(ledger,false,true),...fingerprints(ledger,true,true)]);
+   for(const oldId of [compatibility.priorSelectionId,compatibility.priorDutyId,compatibility.priorCommonId,compatibility.priorScopeId].filter(Boolean)){
+    const prior={...ledger,id:oldId};
+    for(const hash of [...fingerprints(prior),...fingerprints(prior,false,true),...fingerprints(prior,true,true)])previous.add(hash);
+   }
+   if(compatibility.previousId)for(const hash of fingerprints({...ledger,id:compatibility.previousId},true,true))previous.add(hash);
+   for(const hash of expected.get(key))previous.delete(hash);
+   try{if(previous.size)expected.set('retained:'+key,retainedExportPair(p.stepOneFiles,d.nodeId,previous));}
+   catch{ /* An unreadable historical pair cannot invalidate a fresh export. */ }
+  }
+ }return expected.get(key).has(d.fingerprint)||(expected.get('retained:'+key)||[]).some(x=>x.id===d.id&&x.fingerprint===d.fingerprint&&x.sha256===d.sha256&&x.path===d.path);}catch{return false;}
 }
 // Cost confirmation revises the purchased list. Generated CAD keeps the design
 // identity of the immutable scale export from which that list was derived.
@@ -47,6 +72,7 @@ export function currentScaleDocument(p){
  const current=selected.filter(d=>projectDocumentIsCurrent(p,d,expected));return current.find(d=>d.id===p.stepOneFiles?.activeScaleDocumentId)||current.at(-1)||null;
 }
 
+export function uploadedDrawingId(p){return records(p).at(-1)?.id||null;}
 export function projectDrawingState(p,db){const uploads=records(p),latest=uploads.at(-1),scale=currentScaleDocument(p),generated=scale?db.jobs.filter(j=>j.projectId===p.id&&j.type==='flow-draft'&&j.status==='completed'&&[scale.sha256,scale.costWriteback?.rootScaleSha256].includes(j.sources?.scale?.sha256)&&j.files?.some(f=>f.key==='drawing.dwg')).at(-1):null;return{projectRevision:p.stepOne?.revision||0,uploaded:!!latest,uploads:uploads.map(d=>clean(p,d)),drawing:latest?clean(p,latest):generated?{id:generated.id,flowDraftId:generated.id,source:'generated',name:'工艺流程图初稿.dwg',sha256:generated.files.find(f=>f.key==='drawing.dwg').sha256}:null,scale:scale?{id:scale.id,name:'规模计算表.xlsx',sourceRevision:scale.sourceRevision,nodeId:scale.nodeId,sha256:scale.sha256,acceptedFromSha256:scale.costWriteback?.rootScaleSha256||null}:null};}
 // Reuse only the actual native reopen output of this exact generated DWG.
 // Uploaded drawings and legacy jobs without a complete receipt keep the normal

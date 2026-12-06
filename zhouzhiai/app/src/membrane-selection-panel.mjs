@@ -23,8 +23,8 @@ export function mountSelectionPanel(root,pressureRoot,state,onChange,prefix=''){
  const status=el('p');status.className='m-review-status';status.setAttribute('aria-live','polite');root.append(status);
  const list=el('div');root.append(list);
  function format(value){return typeof value==='number'?Number(value.toFixed(3)).toString():String(value??'');}
- function update(values,notes,caseLinks){const issues=new Map(selectionInputIssues(state).map(i=>[i.key,i.message]));for(const[key,item]of controls){item.wrap.hidden=!!item.field.when&&state[item.field.when[0]]!==item.field.when[1];item.error.textContent=issues.get(key)||'';item.error.hidden=!issues.has(key);item.input.setAttribute('aria-invalid',String(issues.has(key)));}
-  const result=evaluateCoilSelection(values,state,notes,{caseLinks});status.textContent='已接入 '+result.checks.length+' 项条件核对 · '+result.hardConflicts.length+' 项明确冲突 · '+(result.counts.pending||0)+' 项待确认';status.classList.toggle('is-warning',!!result.hardConflicts.length);list.replaceChildren();pressureResults.replaceChildren();
+ function update(values,notes,caseLinks,standardName){const issues=new Map(selectionInputIssues(state).map(i=>[i.key,i.message]));for(const[key,item]of controls){item.wrap.hidden=!!item.field.when&&state[item.field.when[0]]!==item.field.when[1];item.error.textContent=issues.get(key)||'';item.error.hidden=!issues.has(key);item.input.setAttribute('aria-invalid',String(issues.has(key)));}
+  const result=evaluateCoilSelection(values,state,notes,{caseLinks,standardName});status.textContent='已接入 '+result.checks.length+' 项条件核对 · '+result.hardConflicts.length+' 项明确冲突 · '+(result.counts.pending||0)+' 项待确认';status.classList.toggle('is-warning',!!result.hardConflicts.length);list.replaceChildren();pressureResults.replaceChildren();
   for(const check of result.checks){if(check.status==='not-applicable')continue;const detail=el('details');detail.style.cssText='padding:6px 0;border-bottom:1px solid #e2ebf0';const head=el('summary',labels[check.status]+' · '+check.label+(check.value===null||check.value===undefined?'':'：'+format(check.value)+(check.unit?' '+check.unit:'')));if(check.status==='conflict'){head.style.color='#bd2a2a';head.style.fontWeight='600';detail.open=true;}detail.append(head);const reason=el('p',check.reason);reason.className='m-review-help';detail.append(reason);
    if(check.candidates?.length){const table=el('table');table.className='m-review-grid';for(const candidate of check.candidates){const row=el('tr');if(typeof candidate==='number')row.append(el('td',format(candidate)+' bar'));else if(typeof candidate==='string')row.append(el('td',candidate));else if(candidate.geometry)row.append(el('td',candidate.geometry+' · '+candidate.channel),el('td','推荐 '+candidate.recommended+' / 上限 '+candidate.maximum+' m³/h'),el('td','滤袋 '+candidate.filterMicron+' μm'));else row.append(el('td',candidate.material),el('td',candidate.cores===null?'装芯数待确认':candidate.cores+'芯'),el('td',candidate.priority));table.append(row);}detail.append(table);}
    if(check.excludedTypes?.length)detail.append(el('p','已排除：'+check.excludedTypes.join('、')));
@@ -32,7 +32,7 @@ export function mountSelectionPanel(root,pressureRoot,state,onChange,prefix=''){
   }
   return result;
  }
- return{update,showPressureConflict(result){
+ return{update,feedFactor:controls.get('feedAverageFactor'),showPressureConflict(result){
   if(!result.checks.some(check=>check.status==='conflict'&&pressureCheck(check)))return false;
   pressureRoot.closest('details').open=true;pressure.open=true;return true;
  }};

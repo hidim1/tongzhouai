@@ -1,3 +1,4 @@
+import {cacheProjectQuantities,cacheDesignResults} from './membrane-quantity-cache.mjs';
 import {missingArrangementValues} from '../shared/membrane-case-workflow.mjs';
 import {moduleProcessDescription} from '../shared/membrane-process-scope.mjs';
 import {otherEquipmentSpec} from '../shared/membrane-bom.mjs';
@@ -82,6 +83,8 @@ export async function fillStepOneTemplate(bytes,input,kind,{nodeId,originalSheet
  // Remove only cached formula results. Office recalculates the original formulas
  // on open, rather than displaying values left over from the source project.
  for(const file of Object.keys(zip.files).filter(p=>/^xl\/worksheets\/[^/]+\.xml$/.test(p)&&p!==materialReference)){const xml=await zip.file(file).async('string');zip.file(file,xml.replace(/<c\b[^>]*\/>|<c\b[^>]*>[\s\S]*?<\/c>/g,c=>/<f(?:\s|>|\/)/.test(c)?c.replace(/<v(?:\s[^>]*)?>[\s\S]*?<\/v>|<v\s*\/>/g,''):c));}
+ if(projectEquipment&&kind==='scale')await cacheProjectQuantities(zip,paths);
+ if(projectEquipment)await cacheDesignResults(zip,paths);
  const calc='<calcPr calcId="191029" fullCalcOnLoad="1" forceFullCalc="1"/>';
  let updatedWorkbook=await zip.file('xl/workbook.xml').async('string');
  if(originalSheetsOnly&&!analysis.native){

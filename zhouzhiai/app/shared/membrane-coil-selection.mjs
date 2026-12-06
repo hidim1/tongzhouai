@@ -28,11 +28,24 @@ export function shellFlowRating(model, review={}) {
  if(String(model??'').trim()!=='8040'||review.selectionApplication!=='工业物料')return null;
  return coilHydraulicOptions().find(row=>row.geometry===review.selectionGeometry&&row.channel===review.selectionChannel)??null;
 }
+// Keep the same unit and interval parser for rule checks, the BOM and CAD.
+function statedMicrons(model){
+ return [...String(model??'').matchAll(/(?<![\d.])([+-]?\d+(?:\.\d+)?)(?:\s*[–~～-]\s*(\d+(?:\.\d+)?))?\s*(?:μm|µm|um|微米)/gi)];
+}
+export function feedFilterRating(model,required){
+ const matches=statedMicrons(model);
+ if(!matches.length)return {micron:required||null,declared:false};
+ const values=new Set(matches.map(m=>Number(m[1])+(m[2]&&Number(m[2])!==Number(m[1])?'–'+Number(m[2]):'')));
+ const micron=[...values][0];
+ const uncertain=/待确认|待选|候选|参考|或|冲突|[<>≤≥±]|(?:\d|\.)\s*[/、]\s*\d/.test(String(model).split(/[；;，,]/).filter(s=>statedMicrons(s).length).join('；'));
+ const compatible=filterPrecisionMatches(model,required||micron);
+ return {micron:!uncertain&&values.size===1&&compatible===true?micron:null,declared:true};
+}
 // A required interval admits an explicitly stated precision inside its bounds.
 // This only compares the documented micron requirement, not a vendor's rating.
 export function filterPrecisionMatches(model,requirement){
  const allowed=String(requirement).match(/^(\d+(?:\.\d+)?)(?:\s*[–~～-]\s*(\d+(?:\.\d+)?))?$/);
- const stated=[...String(model??'').matchAll(/(?<![\d.])([+-]?\d+(?:\.\d+)?)(?:\s*[–~～-]\s*(\d+(?:\.\d+)?))?\s*(?:μm|µm|um|微米)/gi)];
+ const stated=statedMicrons(model);
  if(!allowed||!stated.length)return null;
  const low=Number(allowed[1]),high=Number(allowed[2]??allowed[1]);
  return low>0&&high>=low&&stated.every(m=>{const a=Number(m[1]),b=Number(m[2]??m[1]);return Number.isFinite(a)&&Number.isFinite(b)&&a>0&&b>=a&&a>=low&&b<=high;});
@@ -56,7 +69,8 @@ export function coilProductSpec(values,review){
 
 // Compare a production duty with the published high-crossflow table. An exact
 // recommended flow ranks a candidate; it does not identify the membrane chemistry.
-export function coilChannelDuty(values, review, industrialGraph = false) {
+import {seriesDuty} from './membrane-standard-design.mjs';
+export function coilChannelDuty(values, review, industrialGraph = false, standardName = '') {
  const shape = coilModelSelection(values.F10);
  const geometry = shape.form?.startsWith('8040F') ? '8040F' : shape.form ? '8040C/8038C' : null;
  const family = String(values.F10 || '').match(/(?:^|[^0-9])(8040|8038)(?![0-9])/i)?.[1];
@@ -64,7 +78,9 @@ export function coilChannelDuty(values, review, industrialGraph = false) {
  const shells = Number(review.shellsA), pumpFlow = Number(review.pump3Flow);
  const grouped = Number(review.groupsA) === 1 && Number(review.groupsB) === 0 &&
   Number.isInteger(shells) && shells > 0 && shells === Number(review.shells) && pumpFlow > 0;
- const calculated = grouped ? pumpFlow / shells : null;
+ const duty=seriesDuty(standardName,shells);
+ const required=duty&&pumpFlow===duty.rated&&Number(review.loopFlowA)*shells===duty.required?duty.required:pumpFlow;
+ const calculated = grouped ? required / shells : null;
  const stated = Number(review.loopFlowA) > 0 ? Number(review.loopFlowA) : null;
  const flow = stated ?? calculated;
  const conflict = (stated !== null && calculated !== null && Math.abs(stated - calculated) > 0.05) ||

@@ -43,6 +43,27 @@ test('原CAD符号与可编辑属性回读，任何符号、管线或位号改�
  const g=buildReferenceGraph(validateReferenceDecision(e,answer(e)),e),cad=createReferenceDxf(g,e),r=verifyReferenceReadback(cad.bytes,cad.manifest);assert(r.editableBlocks>25);assert(r.attributes>150);assert(r.topology.passed);assert(!cad.bytes.includes(Buffer.from('PFD-N')));assert.equal(referenceSymbols.source,'4502ef5d5fcf6e4c90561b2951607461c0b03d3b96d0c6965e0bb56880d7070d');
  const m=structuredClone(cad.manifest);m.inserts[0].attrs.TAG='S0TK999';assert.throws(()=>verifyReferenceReadback(cad.bytes,m));const b=Buffer.from(cad.bytes.toString().replace(/\n40\n3\.741422159265027\n/,'\n40\n9\n'));assert.notDeepEqual(b,cad.bytes);assert.throws(()=>verifyReferenceReadback(b,cad.manifest));
 });
+test('逐支路核查介质、隔离阀、管口及实际回读方向',()=>{
+ const g=buildReferenceGraph(validateReferenceDecision(e,answer(e)),e);
+ const cad=createReferenceDxf(g,e);
+ assert.equal(verifyReferenceReadback(cad.bytes,cad.manifest).matchedPaths,g.connections.length);
+ for(const caption of ['生产浓液回进料罐','清洗透析液回CIP罐','清洗浓液回CIP罐']){
+  assert.equal(cad.manifest.texts.filter(t=>t.text.includes(caption)).length,1);
+ }
+ for(const bag of g.nodes.filter(n=>n.symbol==='袋式过滤器')){
+  assert.ok(cad.manifest.texts.some(t=>t.text===bag.tag&&t.x>255&&t.y>bag.y&&t.y<bag.y+15));
+ }
+ for(const mutate of [
+  x=>x.connections.splice(x.connections.findIndex(c=>c.from==='shell0'&&c.to==='perHeader'),1),
+  x=>x.connections.find(c=>c.to==='perCip').stream='material',
+  x=>x.nodes.find(n=>n.id==='cipSelect').states.push('production'),
+  x=>x.connections.find(c=>c.to==='bag0').points.at(-1)[0]++
+ ]){
+  const x=structuredClone(g);mutate(x);assert.throws(()=>verifyReferenceGraph(x));
+ }
+ const m=structuredClone(cad.manifest);m.graph.connections[0].points.reverse();
+ assert.throws(()=>verifyReferenceReadback(cad.bytes,m),/回读管线/);
+});
 test.after(()=>fs.rmSync(data,{recursive:true,force:true}));
 
 test('不完整的工具回执只重试一次，两次读取不能合并作为设计依据',async()=>{
@@ -50,6 +71,7 @@ test('不完整的工具回执只重试一次，两次读取不能合并作为�
  async function exercise(secondRead) {
   const ids=[], receipts=[];
   const run=planReferenceWithAI({id:'receipt-test',evidence:e,onReceipt:r=>receipts.push(r),askAI:async(id,prompt,schema,items,progress,effort,opt)=>{
+   assert.equal(opt.evidenceScope,'drawing-plan');assert.equal(opt.timeoutMs,300000);
    ids.push(id);
    for(const name of ids.length===1?tools.slice(0,1):secondRead) await opt.tools.execute(name,{},id+'-'+name);
    return answer(e);

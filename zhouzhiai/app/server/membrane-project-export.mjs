@@ -1,3 +1,4 @@
+import {inactiveLoopSelection} from './membrane-review-inputs.mjs';
 import {costListIncludes} from './membrane-selected-cost-spec.mjs';
 import {writeHydraulicDesign} from './membrane-hydraulic-sheet.mjs';
 import {coilProductSpec} from '../shared/membrane-coil-selection.mjs';
@@ -29,6 +30,21 @@ export async function projectEquipmentProjection(zip,paths,draft,node,ledger,kin
  if(node.values?.F10&&coilProductSpec(node.values,node.review?.values||{})==='膜芯型号待确认')await cell(main,'E39','膜元件型号（参考）');
  await cell(main,'B36',ledger.design.tankRole==='cip'?'CIP清洗罐容积/数量':'缓冲罐/清洗罐容积/数量');
  if(kind==='proposal'){
+  // The original proposal has one balance slot. For recovery alone use
+  // that slot with its own label and mass balance, without inventing a factor.
+  if(node.review?.values?.designBasis==='回收率'&&num(node.values.concentrationFactor)===null){
+   await cell(main,'B41','回收率（%）',{force:true});
+   await cell(main,'C41',num(node.values.C12),{force:true});
+   await cell(main,'D41',null,{force:true});
+   await cell(main,'C44',num(node.values.C15),{force:true});
+   for(const [address,formula] of Object.entries({
+    C45:'IF(AND(COUNT(C39,C41)=2,C39>=0,C41>=0,C41<=100),C39*C41/100,"")',
+    C42:'IF(COUNT(C39,C45)=2,C39-C45,"")',
+    C43:'IF(AND(COUNT(C44,C42)=2,C42>0),C44/C42,"")',
+    F44:'IF(AND(COUNT(C45,F36,C40)=3,F36>0,C40>0),C45*1000/F36/C40,"")',
+    F45:'IF(AND(COUNT(F44,F40)=2,F40>0),F44/F40,"")'
+   }))await cell(main,address,null,{formula,force:true});
+  }
   // Constant arithmetic (329/60, 25*60/1000) and 5.14 in the source
   // are sample experiment values, not reusable project design rules.
   const originalAt=address=>decode(cache.get(main).match(new RegExp('<c\\b[^>]*\\br="'+address+'"[^>]*>([\\s\\S]*?)<\\/c>'))?.[1]?.match(/<f\b[^>]*>([\s\S]*?)<\/f>/)?.[1]||'');
@@ -89,15 +105,30 @@ export async function projectEquipmentProjection(zip,paths,draft,node,ledger,kin
    await cell(main,'U'+row,null,{formula:`IF(AND(COUNT(T${row},S${row})=2,T${row}>=0,S${row}>=0),T${row}*S${row}/1000,"")`,force:true});await cell(main,'V'+row,null,{formula:`IF(COUNT(R${row},U${row})=2,R${row}-U${row},"")`,force:true});
   }
   const wrapStyles=await costWrapStyles(zip);cache.set('成本核算表',actualCostSheet(await read('成本核算表'),ledger,wrapStyles));
-  const state=node.review?.values||{};
-  for(let i=0;i<9;i++)await cell(main,'P'+(54+i),state['pump'+i+'Brand']?.trim()||'',{force:true});
+  const state={...node.review?.values,...ledger.dutySelection?.heads,...ledger.dutySelection?.powers};
+  const inactive=inactiveLoopSelection({...draft.values,...node.values},ledger);
+  for(let i=0;i<9;i++){
+   const row=54+i;
+   if(ledger.dutySelection?.heads['pump'+i+'Head'])await cell(main,'L'+row,Number(state['pump'+i+'Head']));
+   if(ledger.dutySelection?.powers['pump'+i+'Power'])await cell(main,'M'+row,Number(state['pump'+i+'Power']));
+   if(inactive&&(i===3||i===4)){
+    // Leave quantity and material references intact. The project package retains manual inputs.
+    for(const col of 'JKLMP')await cell(main,col+row,null);
+   }else await cell(main,'P'+row,state['pump'+i+'Brand']?.trim()||'',{force:true});
+  }
   // Replace stale example flows and rates with the same project's selected basis.
   const pipeRules=ledger.knownRules.pipes,pipeFlow=(col)=>pipeRules.rows.find(r=>r.column===col)?.flow??null;
   const pumpFlow=(index,key)=>{const parallel=num(state['pipe'+key+'Parallel']),running=index===3?num(state.groupsA):index===4?num(state.groupsB):num(state['pump'+index+'Count']),count=parallel!==null?parallel:running===1?1:running===0?0:null;return count===null?null:count===0?'0':`IF(COUNT(K${54+index})=1,K${54+index}*${count},"")`;};
   for(const[col,index,key]of [['J',0,'Feed'],['L',3,'LoopA'],['M',4,'LoopB']]){const formula=pumpFlow(index,key);await cell(main,col+'71',null,{...(formula&&pipeFlow(col)!==null?{formula}:{}),force:true});}
   const permeate=node.review?.values?.designBasis==='回收率'?`IF(AND(COUNT(C39,C41,C40)=3,C40>0),C39*C41/100/C40,"")`:node.review?.values?.designBasis==='浓缩倍率'&&num(node.values.concentrationFactor)>=1?`IF(AND(COUNT(C39,C44,C40)=3,C40>0),(C39-C39/${num(node.values.concentrationFactor)}+C44)/C40,"")`:null;
   await cell(main,'K71',null,{...(permeate?{formula:permeate}:{}),force:true});
-  for(const[col,formula]of [['N','IF(AND(COUNT(C44,C40)=2,C40>0),C44/C40,"")'],['O','IF(COUNT(J71,K71)=2,J71-K71,"")'],['R','IF(COUNT(P71,Q71)=2,P71-Q71,"")']])await cell(main,col+'71',null,{formula,force:true});
+  // Keep P/Q as supplied. Re-evaluate the balance when a conflicting input
+  // is corrected in Excel, without presenting a negative return as a duty.
+  const waterFlux=num(state.cipWaterFlux),converted=`${waterFlux}*J40/1000`;
+  const compareFlux=num(state.cipPermeateFlow)!==null&&waterFlux!==null&&[state.cores,state.shells,node.values.F11].every(x=>num(x)>0)?
+    `,COUNT(J40)=1,Q71-${converted}<=0.1+0.000000000000001*(1+Q71+${converted}),${converted}-Q71<=0.1+0.000000000000001*(1+Q71+${converted})`:'';
+  const returnBalance=`IF(COUNT(P71,Q71)=2,IF(AND(P71>Q71,Q71>=0${compareFlux}),P71-Q71,""),"")`;
+  for(const[col,formula]of [['N','IF(AND(COUNT(C44,C40)=2,C40>0),C44/C40,"")'],['O','IF(COUNT(J71,K71)=2,J71-K71,"")'],['R',returnBalance]])await cell(main,col+'71',null,{formula,force:true});
   await cell(main,'P71',pipeFlow('P'),{force:true});
   const cipMeasured=num(state.cipPermeateFlow),cipFlux=pipeRules.returnFlux;
   await cell(main,'Q71',cipMeasured,{...(cipMeasured===null&&cipFlux!==null&&pipeFlow('Q')!==null?{formula:`IF(COUNT(J40)=1,${cipFlux}*J40/1000,"")`}:{}),force:true});

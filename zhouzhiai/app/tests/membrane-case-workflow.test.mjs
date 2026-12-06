@@ -18,3 +18,39 @@ test('single-loop calculations require affirmative current project text and cons
  assert.equal(deriveCaseWorkflow(v,{...r,loopGroups:'2'}).proposals.groupsA,undefined);
  assert.equal(deriveCaseWorkflow({...v,processRequirement:'本项目采用单组内循环'},r).proposals.groupsA,'1');
 });
+
+const noLoopValues={...v,C9:'停机 CIP',F14:'25',processRequirement:'批次、停机清洗，无内循环'};
+const noLoopReview={...r,sel_operationProfile:'批次停机清洗无内循环',casePumpPressure:'15',pump0Count:'1',pump1Count:'1',pump2Count:'0',groupsA:'0',groupsB:'0',loopGroups:'0'};
+test('无内循环仅扣进料扬程，切换模式不沿用循环泵扬程，不填虚拟泵',async()=>{
+ const {resolveCaseReview}=await import('../shared/membrane-case-workflow.mjs');
+ const calc=review=>deriveCaseWorkflow(noLoopValues,{...noLoopReview,...review});
+ for(const edit of [{},{pump3Head:'25'},{pump3Count:'0',pump4Head:'30'}]){
+  const x=calc(edit);
+  assert.equal(x.requiredBoostHead,118);assert.equal(x.proposals.pump1Head,'118');
+  assert.match(x.sources.pump1Head,/无内循环/);assert.equal(x.proposals.pump3Head,undefined);
+  assert(!x.pending.some(t=>t.includes('循环分组未明确')));
+ }
+ const old={values:{...noLoopReview,pump1Head:'93',pump3Head:'25'},caseLinks:['pump1Head','pump3Head']};
+ const current=resolveCaseReview(noLoopValues,old);
+ assert.equal(current.values.pump1Head,'118');assert.equal(current.values.pump3Head,undefined);
+ assert.equal(resolveCaseReview(noLoopValues,{...old,caseLinks:['pump3Head']}).values.pump1Head,'93');
+ assert.equal(resolveCaseReview(noLoopValues,{...old,values:{...old.values,density:''}}).values.pump1Head,undefined);
+ const loop=deriveCaseWorkflow({...v,F14:'25',C9:'停机 CIP'},{...r,casePumpPressure:'15',sel_operationProfile:'批次停机清洗有内循环'});
+ assert.equal(loop.proposals.pump1Head,'93');
+});
+test('无循环缺工况、超压和配置冲突停止分配，多泵只核总扬程',()=>{
+ const calc=(review={},values={})=>deriveCaseWorkflow({...noLoopValues,...values},{...noLoopReview,...review});
+ for(const edit of [{casePumpPressure:''},{casePumpPressureSource:''},{density:''},{pump0Head:''},{pump0Head:'-2'},{pump0Count:'0'}]){
+  assert.equal(calc(edit).requiredBoostHead,null);
+ }
+ for(const edit of [{casePumpPressure:'26'},{casePumpPressure:'2'},{groupsA:'1'},{shellsB:'2'},{pump3Count:'1'},{pump4Count:'1'}]){
+  const x=calc(edit);assert(x.conflicts.length);assert.equal(x.proposals.pump1Head,undefined);
+ }
+ assert.equal(calc({},{processRequirement:'本项目采用单组内循环'}).requiredBoostHead,null);
+ assert.equal(calc({},{C8:'连续式'}).requiredBoostHead,null);
+ assert.equal(calc({},{C9:'不停机 CIP'}).requiredBoostHead,null);
+ for(const edit of [{pump1Count:'0'},{pump1Count:'2'},{pump2Count:'1'},{pump2Count:''}]){
+  const x=calc(edit);assert.equal(x.requiredBoostHead,118);assert.equal(x.proposals.pump1Head,undefined);
+ }
+ assert.equal(calc({pump1Head:'131'}).values.pump1Head,'131');
+});

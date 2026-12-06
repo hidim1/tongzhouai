@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import ExcelJS from 'exceljs';
-import {pressureDutyFields,pressurePointDuties} from '../shared/membrane-pressure-duty.mjs';
+import {pumpPortForLink} from '../shared/membrane-pump-ports.mjs';
+import {deriveCaseWorkflow,resolveCasePipes} from '../shared/membrane-case-workflow.mjs';
+import {pressureDutyFields,pressurePointDuties,productionHeadChecks} from '../shared/membrane-pressure-duty.mjs';
 import {evaluateCoilSelection,selectionInputIssues} from '../shared/membrane-selection-engine.mjs';
 import {buildProjectEquipment} from '../server/membrane-project-equipment.mjs';
 import {fillStepOneTemplate} from '../server/membrane-step-one-template.mjs';
@@ -26,12 +28,46 @@ function rangeInputs(id,min,max,peak,kind='sensor'){
   }).map(([key,value])=>['pressureDuty_'+id+'_'+key,value]));
 }
 
+test('串联增压逐段累计，未知拓扑或自动案例扬程不推测点压力，不将总需求写入首泵',()=>{
+ const v={...project,F14:'40'},ctx={standardName:'SW8040-8N40N1-V1H4(5)'};
+ const r={...hydraulic,cores:'4',shells:'5',pump0Count:'1',pump1Count:'1',pump2Count:'1',pump0Flow:'32',pump1Flow:'32',pump2Flow:'32',pump2Head:'60',selectionHeadBasis:'同工况',pump3CasingPressure:'15',casePumpPressure:'19',casePumpPressureSource:'明确工况'};
+ const ports={pump1Model:'CDMF1-2',pump2Model:'CDMF5-8',pump1Connection:'法兰',pump2Connection:'法兰'};
+ const between={from:'booster',to:'booster2'};
+ assert.equal(pumpPortForLink(between,ports).status,'pending');
+ assert.equal(pumpPortForLink(between,{...ports,pump2Model:'CDMF1-2'}).size,'DN25');
+ assert.equal(pumpPortForLink({from:'booster2',to:'loopMix'},ports).size,'DN32');
+ const material={...v,F24:'316L'},settings={...r,casePipeSeries:'DN',casePipePressure:'PN40'};
+ const plan=resolveCasePipes(material,settings,[],{},true,ctx);
+ const legs=plan.generated.filter(p=>p.link.startsWith('booster__')||p.link.startsWith('booster2__'));
+ assert.deepEqual(legs.map(p=>p.link),['booster__booster2','booster2__loopMix']);
+ assert(legs.every(p=>p.material==='316L'&&p.pressure==='PN40'&&p.size&&p.length===''));
+ const changed=resolveCasePipes(material,plan.review,plan.generated,{},true,{});
+ assert(!changed.generated.some(p=>p.link.includes('__loopMix')||p.link==='booster__booster2'));
+ const duty=pressurePointDuties(v,r,[],ctx);
+ assert(Math.abs(duty.memInPI.workingBar-(0.4+200*0.0980665))<1e-8);
+ assert.equal(duty.memInPI.range,null);
+ assert.equal(pressurePointDuties(v,r).memInPI.workingBar,null);
+ assert.equal(pressurePointDuties(v,r,['pump2Head'],ctx).memInPI.workingBar,null);
+ assert.equal(pressurePointDuties(v,{...r,pump2Flow:'33'},[],ctx).memInPI.workingBar,null);
+ assert.equal(pressurePointDuties(v,r,['pump2Head'],ctx).feedPI.workingBar,duty.feedPI.workingBar);
+ const checks=c=>evaluateCoilSelection(v,r,{},c).checks;
+ assert.equal(checks(ctx).find(x=>x.id==='loop-inlet-pressure').status,'conflict');
+ assert.equal(checks({}).find(x=>x.id==='loop-inlet-pressure').value,null);
+ assert.equal(checks(ctx).find(x=>x.id==='case-booster-head').status,'reference');
+ assert.equal(deriveCaseWorkflow(v,{...r,pump1Head:''}).proposals.pump1Head,undefined);
+ const paths=productionHeadChecks({decision:{mode:'batch-one-loop',budget:{seriesBooster:true}}},r,duty,[]);
+ assert.equal(paths.find(x=>x.link==='booster__booster2').pumpHead,130);
+ assert.equal(paths.find(x=>x.link==='booster2__loopMix').pumpHead,190);
+});
 test('各测点仅用同一工况实际扬程和累计水头修正，案例参考扬程、无依据零值和设计压力不补空',()=>{
   const duty=pressurePointDuties(project,hydraulic);
   for(const [id,netHead] of Object.entries({feedPI:28,filterPI:25,memInPI:140,memOutPI:126})){
     assert(Math.abs(duty[id].workingBar-(0.4+netHead*0.0980665))<1e-8,id);
     assert.equal(duty[id].range,null,id);
   }
+  const stale=pressurePointDuties(project,{...hydraulic,sel_operationProfile:'批次停机清洗无内循环'});
+  assert.equal(Object.keys(stale).length,4);
+  for(const point of Object.values(stale)){assert.equal(point.workingBar,null);assert.match(point.reason,/无内循环配置与单组循环排列冲突/);}
   const linked=pressurePointDuties(project,hydraulic,['pump3Head']);
   assert.equal(linked.memInPI.workingBar,null);
   assert.equal(linked.memOutPI.workingBar,null);

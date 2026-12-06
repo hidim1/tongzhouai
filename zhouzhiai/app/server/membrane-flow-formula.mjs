@@ -1,6 +1,6 @@
 // Bounded, read-only evaluation of the arithmetic/guards emitted by the original
 // form exporter. No JavaScript evaluation, cached values, external links or I/O.
-export function flowFormulaValue(sheet,address){
+export function flowFormulaValue(sheet,address,includeText=false){
  let work=0;const seen=new Set(),memo=new Map(),unknown=()=>{throw Error('unsupported');},number=v=>{if(typeof v!=='number'||!Number.isFinite(v))throw Error('missing number');return v;};
  function cell(s,a){const key=s.name+'!'+a;if(memo.has(key))return memo.get(key);if(seen.has(key)||seen.size>40||++work>10000)unknown();seen.add(key);try{const c=s.getCell(a),v=c.value;let result;if(c.formula)result=run(parse(c.formula),s);else if(v&&typeof v==='object')result=v.richText?.map(r=>r.text).join('')??v.text??null;else result=v??null;memo.set(key,result);return result;}finally{seen.delete(key);}}
  function parse(raw){const input=raw.replace(/^=/,'').trim();let at=0,tokens=[];while(at<input.length){const m=input.slice(at).match(/^\s*(?:('(?:[^']|'')+'![A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?)|(\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?)|("(?:[^"]|"")*")|(\d+(?:\.\d+)?)|([A-Z][A-Z0-9_.]*)|(<=|>=|<>|[+*/^()\-,=<>&]))/i);if(!m)unknown();tokens.push(m.slice(1).find(x=>x!==undefined));at+=m[0].length;if(tokens.length>5000)unknown();}let i=0;
@@ -13,5 +13,5 @@ export function flowFormulaValue(sheet,address){
   if(n.fn==='IFERROR'){if(n.args.length!==2)unknown();try{return run(n.args[0],s);}catch{return run(n.args[1],s);}}
   if(n.fn==='IF'){if(n.args.length!==3)unknown();return run(n.args[0],s)?run(n.args[1],s):run(n.args[2],s);}const args=flatten(n.args.map(a=>run(a,s)));switch(n.fn){case'COUNT':return args.filter(v=>typeof v==='number'&&Number.isFinite(v)).length;case'AND':return args.every(Boolean);case'OR':return args.some(Boolean);case'SUM':return args.filter(v=>typeof v==='number').reduce((a,b)=>a+b,0);case'ROUNDUP':{const v=number(args[0]),digits=number(args[1]);if(Math.abs(digits)>12)unknown();return Math.sign(v)*Math.ceil(Math.abs(v)*10**digits)/10**digits;}case'NOT':if(args.length!==1)unknown();return !args[0];case'TRIM':if(args.length!==1)unknown();return String(args[0]??'').replace(/^ +| +$/g,'').replace(/ +/g,' ');case'SUBSTITUTE':if(args.length!==3||String(args[1])==='')unknown();return String(args[0]??'').split(String(args[1])).join(String(args[2]));case'SEARCH':{if(args.length!==2||/[*?~]/.test(String(args[0])))unknown();const at=String(args[1]??'').toLowerCase().indexOf(String(args[0]).toLowerCase());if(at<0)unknown();return at+1;}case'MOD':return number(args[0])%number(args[1]);default:unknown();}
  }
- try{const value=cell(sheet,address);return typeof value==='number'&&Number.isFinite(value)?value:null;}catch{return null;}
+ try{const value=cell(sheet,address);if(includeText&&typeof value==='string'&&value.trim())return value;return typeof value==='number'&&Number.isFinite(value)?value:null;}catch{return null;}
 }

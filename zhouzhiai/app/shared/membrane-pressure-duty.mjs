@@ -1,3 +1,5 @@
+import {seriesDuty} from './membrane-standard-design.mjs';
+
 // These four tagged points belong to the single-loop coil reference flow.
 // Use a same-duty suction pressure and actual operating pump heads. The
 // cumulative correction includes losses, elevation and velocity-head change.
@@ -25,9 +27,15 @@ const transmitter = {
   url:'https://www.wika.com/media/Data-sheets/Pressure/Pressure-sensors/ds_pe8160_en_co.pdf',
 };
 const instruments = [gauge, transmitter];
+// Design coverage is separate from a verified working and peak pressure check.
+export function designCoverage(type,bar){
+ const c=instruments.find(x=>x.type===type);
+ const span=Number.isFinite(bar)&&bar>0&&c?.spans.find(s=>c.working(s)>=bar);
+ return span?{text:'0–'+fmt(span/10)+' MPa',spanBar:span,requiredBar:bar,source:c.source,url:c.url}:null;
+}
 const balanceSource = '研发准则正文6–7页、实操案例泵选型及 DOE-HDBK-1012/3-92 扩展伯努利方程';
 const balanceUrl = 'https://www.energy.gov/sites/default/files/2026-04/DOE-HDBK-1012-92_VOL3.pdf';
-const fieldKey = (point, field) => 'pressureDuty_'+point.id+'_'+field;
+const fieldKey = (point, field) => 'pressureDuty_'+(typeof point==='string'?point:point.id)+'_'+field;
 const group = '压力测点与量程';
 const numeric = (key,label,unit,extra={}) => ({key,label,unit,type:'number',group,min:-1000,max:10000,...extra});
 const evidence = (key,label) => ({key,label,type:'text',group});
@@ -47,6 +55,12 @@ export const pressureDutyFields = [
 ];
 
 const text = raw => typeof raw==='string'?raw.trim():'';
+// Only reject whole placeholder labels. A dated record can mention other open issues.
+function evidenceText(raw) {
+  const source=text(raw);
+  const label=source.normalize('NFKC').replace(/[\s。.!！?？:：]+/g,'');
+  return /^(?:[-—–_/]+|待(?:确认|核实|核对|补充|提供|填写|定)|未(?:确认|核实|提供|填写|知|定)|无(?:依据|资料|数据|来源)?|暂无(?:依据|资料|数据|来源)?|不详|不确定|不适用|TBD|TBC|N\/?A|UNKNOWN|NULL|NONE)$/i.test(label)?'':source;
+}
 const number = raw => /^-?\d+(?:\.\d)?$/.test(text(raw))&&Number.isFinite(Number(raw))?Number(raw):null;
 const fmt = v => Number(v.toFixed(3)).toString();
 
@@ -54,34 +68,56 @@ export function pressurePointType(point,controlMode) {
   return controlMode==='触摸屏半自动'||point.heads.length>1?'PIT':'PI';
 }
 
-export function pressurePointDuties(values,review,caseLinks=[]) {
+// An extra pump alone does not establish a series path. The same flow must
+// traverse both boosters on the selected standard route or the verified graph.
+export function upstreamHeadKeys(review,context={}) {
+  const standard=seriesDuty(context.standardName,number(review.shells));
+  const second=number(review.pump2Count);
+  const series=context.seriesBooster??Boolean(standard);
+  if(!series)return second>0||number(review.pump1Count)>1?null:['pump0Head','pump1Head'];
+  const flow=number(review.pump0Flow);
+  if(second!==1||number(review.pump0Count)!==1||number(review.pump1Count)!==1||
+     number(review.cores)!==4||!(flow>0)||number(review.pump1Flow)!==flow||number(review.pump2Flow)!==flow)return null;
+  return ['pump0Head','pump1Head','pump2Head'];
+}
+export function pressurePointDuties(values,review,caseLinks=[],context={}) {
   const pressure=number(values.F14),control=values.C20;
   if(values.C8!=='批次式'||values.C9!=='停机 CIP'||number(review.groupsA)!==1||
      number(review.groupsB)>0||!(pressure>0)||pressure>40||
      !['工控机全自动','触摸屏全自动','触摸屏半自动'].includes(control))return {};
   const suction=number(review.pressureDutySuction), rho=number(review.density), limit=number(values.F14);
-  const hydraulicSource=text(review.pressureDutyHydraulicSource);
+  const hydraulicSource=evidenceText(review.pressureDutyHydraulicSource);
   const automaticHeads=new Set(caseLinks);
   return Object.fromEntries(pressurePoints.map(point=>{
     const type=pressurePointType(point,values.C20);
     const get=field=>review[fieldKey(point,field)];
-    const correction=number(get('Correction')), heads=point.heads.map(key=>number(review[key]));
-    const pathReady=heads.every((head,index)=>head>0&&!automaticHeads.has(point.heads[index]));
+    const upstream=upstreamHeadKeys(review,context);
+    const headKeys=point.heads.includes('pump1Head')?(upstream?[...upstream,'pump3Head']:[]):point.heads;
+    const correction=number(get('Correction')), heads=headKeys.map(key=>number(review[key]));
+    // A stale single-loop layout cannot establish hydraulic duties after switching to no recirculation. Explicit point records remain independent.
+    const pathReady=review.sel_operationProfile!=='批次停机清洗无内循环'&&headKeys.length>0&&heads.every((head,index)=>head>0&&!automaticHeads.has(headKeys[index]));
     const calculated=suction!==null&&rho>0&&correction!==null&&hydraulicSource&&pathReady;
     const working=calculated?suction+rho*9.80665*(heads.reduce((total,h)=>total+h,0)-correction)/100000:null;
-    const min=number(get('Min')),max=number(get('Max')),peak=number(get('Peak')),source=text(get('Source'));
+    const min=number(get('Min')),max=number(get('Max')),peak=number(get('Peak')),source=evidenceText(get('Source'));
     const hasEnvelope=source&&min!==null&&max!==null&&peak!==null&&peak>0;
-    const catalog=instruments.find(c=>c.name===get('Catalog'));
-    const missingWork='缺吸入口表压、介质密度、同一生产工况实际扬程或到测点的水头修正及依据。案例关联的选泵扬程不用于反推。';
+    const catalog=instruments.find(c=>c.name===get('Catalog'))||
+      (context.autoProfile&&!text(get('Catalog'))?instruments.find(c=>c.type===type):null);
+    const missingWork=review.sel_operationProfile==='批次停机清洗无内循环'?'无内循环配置与单组循环排列冲突，暂停按原路径推算测点压力。':!headKeys.length?'增压泵串并联关系、数量或同工况流量未核实。':'缺吸入口表压、介质密度、同一生产工况实际扬程或到测点的水头修正及依据。案例关联的选泵扬程不用于反推。';
     const workingNote=working===null?missingWork:'计算生产点 '+fmt(working)+' bar(g)。';
     const base={id:point.id,type,label:point.label,workingBar:working,range:null,
-      sources:working===null?[]:[{source:hydraulicSource,rule:balanceSource,url:balanceUrl,workingBar:working,suctionBar:suction,density:rho,headKeys:point.heads,heads,correctionHead:correction}],
+      sources:working===null?[]:[{source:hydraulicSource,rule:balanceSource,url:balanceUrl,workingBar:working,suctionBar:suction,density:rho,headKeys,heads,correctionHead:correction}],
     };
     const result=(status,reason)=>[point.id,{...base,status,reason:workingNote+reason}];
-    if(working!==null&&limit>0&&working>limit+1e-8||
-       hasEnvelope&&(min>max||max>peak||limit>0&&peak>limit+1e-8||
-       working!==null&&(working<min-1e-8||working>max+1e-8))){
-      return result('conflict','测点计算压力、工作区间、短时峰值或设计最高压力存在冲突，量程待确认。');
+    // A missing third value cannot cancel a contradiction between two documented pressures.
+    const above=(a,b)=>a!==null&&b!==null&&a>b+1e-8;
+    const exceedsDesign=above(working,limit)||!!source&&[min,max,peak].some(v=>above(v,limit));
+    const inconsistent=!!source&&(above(min,max)||above(min,peak)||above(max,peak)||
+      above(min,working)||above(working,max)||above(working,peak));
+    if(exceedsDesign||inconsistent){
+      base.pressureConflict=true;
+      if(source)base.sources.push({source,windowBar:[min,max],peakBar:peak});
+      const known=source?[['最低',min],['最高',max],['峰值',peak]].filter(([,v])=>v!==null).map(([k,v])=>k+v).join('、'):'';
+      return result('conflict',(known?known+' bar(g)。':'')+(exceedsDesign?'超过设计最高压力 '+limit+' bar。':'工作区间、短时峰值或计算压力互相矛盾。')+'请核对测点工况，量程待确认。');
     }
     if(!hasEnvelope)return result('pending','需核实本测点生产与清洗的工作表压区间、短时峰值及来源。');
     if(min<0)return result('pending','工况含负表压，当前正压档不适用，需按厂家复合量程核对。');
@@ -105,25 +141,30 @@ export function productionHeadChecks(graph, review, duties, pipes) {
  const paths=[
   ['feed-pump','过滤器进口','feedPI',['pump0Head']],
   ['booster-in','增压泵进口','filterPI',['pump0Head']],
-  ['booster__loopMix','增压泵出口',null,['pump0Head','pump1Head']],
+  ...(graph.decision.budget?.seriesBooster?[
+    ['booster__booster2','一级增压泵出口',null,['pump0Head','pump1Head']],
+    ['booster2__loopMix','二级增压泵出口',null,['pump0Head','pump1Head','pump2Head']]
+  ]:[['booster__loopMix','增压泵出口',null,['pump0Head','pump1Head']]]),
   ['membrane-in','膜组进口','memInPI',['pump0Head','pump1Head','pump3Head']],
   ['loop-return','膜组出口','memOutPI',['pump0Head','pump1Head','pump3Head']]
  ];
  return paths.map(([link,label,point,keys])=>{
+  if(graph.decision.budget?.seriesBooster&&keys.includes('pump3Head'))keys.splice(2,0,'pump2Head');
   const heads=keys.map(key=>number(review[key]));
   const pumpHead=heads.every(h=>h>0)?heads.reduce((a,b)=>a+b,0):null;
   const measurement=duties[point];
   const workingBar=measurement?.workingBar??null;
   const pipe=pipes.find(p=>p.link===link);
   const rating=/^PN(\d+(?:\.\d+)?)$/.exec(pipe?.pressure||'');
-  const peak=point?number(review[fieldKey(point,'Peak')]):null;
-  const high=point?number(review[fieldKey(point,'Max')]):null;
-  const peakBar=point && text(review[fieldKey(point,'Source')]) && high!==null && high>=0 && peak>0 && peak>=high ? peak : null;
-  const exceeded=rating && [workingBar,peakBar].some(p=>p!==null && p>Number(rating[1]));
-  const conflict=measurement?.status==='conflict'||exceeded;
-  return {link,label,point,pumpHead,headKeys:keys,workingBar,peakBar,pressure:pipe?.pressure||null,
-   status:conflict?'conflict':workingBar!==null||peakBar!==null?'reference':'pending',
+  const source=point&&evidenceText(review[fieldKey(point,'Source')]);
+  const peakBar=source?number(review[fieldKey(point,'Peak')]):null;
+  const highBar=source?number(review[fieldKey(point,'Max')]):null;
+  const known=[workingBar,highBar,peakBar].filter(p=>p!==null);
+  // Catalogue/type mismatches are instrument issues, not a pipe pressure violation.
+  const conflict=!!rating&&known.some(p=>p>Number(rating[1])+1e-8);
+  return {link,label,point,pumpHead,headKeys:keys,workingBar,peakBar,...(highBar!==null?{highBar}:{}),pressure:pipe?.pressure||null,
+   status:conflict?'conflict':known.length?'reference':'pending',
    source:'实操案例工艺配件选型；研发准则第6–7页；项目泵扬程及对应测点',
-   reason:conflict?'测点工况或所列管段压力等级存在冲突':workingBar!==null||peakBar!==null?'按已知生产点或有依据的压力峰值核查；核定等级仍需完整工况和材料温压条件':'可核对泵扬程之和；入口表压、介质密度及至该处的水头修正须有同工况依据'};
+   reason:conflict?'有依据的测点压力超过所列管段等级，请复核工况和等级':measurement?.pressureConflict?'测点工况矛盾，管段等级需复核':known.length?'按已知生产点或有依据的最高压力、峰值核查；核定等级仍需完整工况和材料温压条件':'可核对泵扬程之和；入口表压、介质密度及至该处的水头修正须有同工况依据'};
  });
 }

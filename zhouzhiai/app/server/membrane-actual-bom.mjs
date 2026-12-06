@@ -1,10 +1,10 @@
-import {branchByPart,branchSourceKnown,retentateRatingText} from './membrane-branch-ratings.mjs';
+import {branchByPart,branchSourceKnown,provisionalPermeateGrade,retentateRatingText} from './membrane-branch-ratings.mjs';
 import {accessoryCostSpec,hasDeclaredTemperatureSpan} from './membrane-accessory-cost-spec.mjs';
 import {partModule,pipeModule,groupByProcessModule} from '../shared/membrane-process-modules.mjs';
 import {pipingSets} from './membrane-piping-sets.mjs';
 import {assertPipingCoverage} from '../shared/membrane-piping-coverage.mjs';
 import {digest} from './membrane-ledger-package.mjs';
-import {coilModelSelection,filterPrecisionMatches} from '../shared/membrane-coil-selection.mjs';
+import {coilModelSelection,filterPrecisionMatches,feedFilterRating} from '../shared/membrane-coil-selection.mjs';
 import {contactMaterial} from './membrane-contact-material.mjs';
 import {hasPressureMeasurementRange,pressureInstrumentTypes} from './membrane-pressure-instrument.mjs';
 import {applyModuleQuantities} from './membrane-module-quantities.mjs';
@@ -16,11 +16,13 @@ const fallbackNames={PK:'泵',FC:'变频器',PI:'压力表',PIT:'压力传感器
 export function feedBagPrecision(membraneModel, declaredSpec) {
  const selection=coilModelSelection(membraneModel);
  if(!selection.filterMicron)return null;
+ const rating=feedFilterRating(declaredSpec,selection.filterMicron);
  return {
+  appendRequirement:!rating.declared||!rating.micron,
   requirement:'滤袋精度'+selection.filterMicron+'μm（准则要求）',
-  source:{source:selection.source.filter,sourceSha256:selection.source.sha256,membraneModel},
+  source:{source:selection.source.filter,sourceSha256:selection.source.sha256,membraneModel,requiredMicron:selection.filterMicron,declaredMicron:rating.declared,designMicron:rating.micron},
   conflict:filterPrecisionMatches(declaredSpec,selection.filterMicron)===false
-   ? '所填滤袋精度不符合已选膜流道的准则范围，需核实，不视为选型通过' : null
+   ? '所填滤袋精度不符合已选膜流道的准则范围，需核实，不视为选型通过' : rating.micron?null:'滤袋精度未唯一确定，待确认'
  };
 }
 function linkedPipes(part,graph,detail){
@@ -89,7 +91,7 @@ export function partSpecification(part,base,graph,detail,values={},duty=null,wor
  // the header pressure requirement on that side, never its recirculation DN.
  const header=part.id==='retCV'&&graph?.connections.some(e=>e.from==='retHeader'&&e.to==='retCV')
   ?detail.pipes.find(p=>eligiblePipe(p)&&p.link==='loop-return'&&p.pressure):null;
- const pressurePipes=header&&!pipes.some(p=>p.pressure&&p.linkInfo.to===part.id)?[...pipes,header]:pipes;
+ const pressurePipes=(header&&!pipes.some(p=>p.pressure&&p.linkInfo.to===part.id)?[...pipes,header]:pipes).filter(p=>!provisionalPermeateGrade(p));
  const ratings=detail.branchRatings||{}, branch=ratings[branchByPart[part.id]];
  const scopedPipes=detail.branchRatings&&branchByPart[part.id]?pressurePipes.filter(branchSourceKnown):
   part.id==='retCV'&&ratings.retBefore?pressurePipes.filter(p=>p===header||p.linkInfo.to==='retCV'):pressurePipes;
@@ -123,6 +125,7 @@ export function partSpecification(part,base,graph,detail,values={},duty=null,wor
    if(pressureMeter)issues.push('按测点承压等级核对过程接口及仪表允许工作压力和短时过载');
   }
   else if(pressures.length>1)issues.push('相邻压力等级不同，需核对压力分区与阀件额定等级');
+  for(const p of pipes.filter(provisionalPermeateGrade))specSources.push({pipeId:p.id,link:p.link,size:p.size,sizingGrade:p.pressure,source:p.source});
   for(const p of pressurePipes)specSources.push({pipeId:p.id,link:p.link,size:p===header&&headerReference?undefined:p.size,pressure:p.pressure,source:p.source});
  }
  // Compare explicit PN labels with this line, never with model digits or system pressure.
@@ -157,8 +160,9 @@ export function partSpecification(part,base,graph,detail,values={},duty=null,wor
  if(/^bag\d+$/.test(part.id)){
   const precision=feedBagPrecision(values.F10,base.model);
   if(precision){
-   inherited.unshift(precision.requirement);specSources.push(precision.source);
-   if(precision.conflict)issues.push(precision.conflict);
+   if(precision.appendRequirement)inherited.unshift(precision.requirement);
+   specSources.push(precision.source);
+   if(precision.conflict){issues.push(precision.conflict);inherited.push(precision.conflict);}
   }
  }
  if(pressureMeter&&pressures.length!==1)inherited.push('测点耐压待确认');

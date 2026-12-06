@@ -1,3 +1,4 @@
+import {electricDesign} from './membrane-research.mjs';
 export function calculatePublicModule(kind,values){
  const out={},warnings=[];
  const n=k=>{const r=values['pub_'+k];if(typeof r!=='string'||!r.trim())return null;const x=Number(r);return Number.isFinite(x)?x:null;};
@@ -7,6 +8,10 @@ export function calculatePublicModule(kind,values){
  const integer=k=>{const v=n(k);return pos(v)&&Number.isInteger(v)?v:null;};
  const online=()=>{const v=integer('online'),total=Number(values.deviceCount);if(v!==null&&Number.isFinite(total)&&total>0&&v>total){warnings.push('同时运行台数不能大于本节点台数。');return null;}return v;};
  const difference=(a,b,label)=>{if(!nn(a)||!nn(b))return null;if(b>a){warnings.push(label+'出水浓度高于进水，本组去除负荷暂不计算。');return null;}return a-b;};
+ // An ED project limit checks the entered duty. Never substitute it for the measured design density.
+ const limit=kind==='ed'?n('limitingDensity'):null;
+ const densityStatus=kind!=='ed'?null:!String(values.pub_limitingDensity??'').trim()?'missing':
+  !pos(limit)?'invalid':!pos(n('currentDensity'))?'unknown':n('currentDensity')>limit?'exceeded':'within';
  const q=n('q');
  if(kind==='media'){
   out.areaTotal=div(q,n('rate'));out.areaEach=div(out.areaTotal,online());out.diameter=pos(out.areaEach)?Math.sqrt(4*out.areaEach/Math.PI):null;out.bedEach=mul(out.areaEach,n('bedDepth'));out.bwFlow=mul(out.areaEach,n('bwRate'));out.bwVolume=div(mul(out.bwFlow,n('bwMinutes')),60);out.bwDaily=mul(out.bwVolume,n('bwCycles'),online());
@@ -14,11 +19,15 @@ export function calculatePublicModule(kind,values){
   out.resinTotal=div(q,n('bv'));out.resinEach=div(out.resinTotal,online());out.bedArea=div(out.resinEach,n('depth'));out.metalLoad=div(mul(q,difference(n('cin'),n('cout'),'目标金属')),1000);out.runtime=div(mul(out.resinTotal,n('capacity')),out.metalLoad);out.regenLiquid=mul(out.resinTotal,n('regenBV'));out.rinseLiquid=mul(out.resinTotal,n('rinseBV'));
   if(pos(n('cycleHours'))&&pos(out.runtime)&&n('cycleHours')>out.runtime)warnings.push('计划运行周期超过按动态容量估算的负荷时长，需核对穿透曲线与备用/再生安排。');
  }else if(kind==='ed'||kind==='bmed'){
-  const stacks=integer('stacks');out.current=mul(n('currentDensity'),n('areaOne'));out.dcPower=div(mul(n('voltage'),out.current,stacks),1000);
+  if(finite(n('temperature'))&&(n('temperature')<25||n('temperature')>30))warnings.push('请按 TZ-RS-13 核对出膜温度 25–30 ℃。');
+  const stacks=integer('stacks'),area=pos(n('areaOne'))?n('areaOne'):null,density=pos(n('currentDensity'))?n('currentDensity'):null;
+  if((finite(n('areaOne'))&&!area)||(finite(n('currentDensity'))&&!density))warnings.push('单张膜有效面积和设计电流密度须大于零。');
+  out.current=mul(density,area);out.dcPower=div(mul(n('voltage'),out.current,stacks),1000);
   if(kind==='ed'){
-   out.recovery=nn(n('product'))&&pos(q)&&n('product')<=q?n('product')/q*100:null;if(nn(n('product'))&&pos(q)&&n('product')>q)warnings.push('淡水流量不能大于进水流量。');out.membraneArea=mul(2,integer('pairs'),n('areaOne'),stacks);out.dcSEC=div(out.dcPower,n('product'));
-   if(pos(n('currentDensity'))&&pos(n('limitingDensity'))&&n('currentDensity')>n('limitingDensity'))warnings.push('设计电流密度超过填写的实验允许上限，需调整工作点。');
-  }else{out.bpmArea=mul(integer('bpmCount'),n('areaOne'),stacks);out.acidMass=div(mul(n('acidConc'),n('acidFlow'),n('acidMW')),1000000);out.baseMass=div(mul(n('baseConc'),n('baseFlow'),n('baseMW')),1000000);}
+   out.recovery=nn(n('product'))&&pos(q)&&n('product')<=q?n('product')/q*100:null;if(nn(n('product'))&&pos(q)&&n('product')>q)warnings.push('淡水流量不能大于进水流量。');out.membraneArea=mul(2,integer('pairs'),area,stacks);out.dcSEC=div(out.dcPower,n('product'));
+   if(densityStatus==='exceeded')warnings.push('设计电流密度超过填写的实验允许上限，需调整工作点。选型功率待确认，电流和运行功率仅按输入计算。');
+   if(densityStatus==='invalid')warnings.push('实测允许电流密度上限须大于零。选型功率待确认。');
+  }else{out.bpmArea=mul(integer('bpmCount'),area,stacks);out.acidMass=div(mul(n('acidConc'),n('acidFlow'),n('acidMW')),1000000);out.baseMass=div(mul(n('baseConc'),n('baseFlow'),n('baseMW')),1000000);}
  }else if(kind==='freeze'){
   let dt=finite(n('feedTemp'))&&finite(n('outTemp'))?n('feedTemp')-n('outTemp'):null;if(finite(dt)&&dt<0){warnings.push('操作温度高于进料温度，降温负荷计算前提不成立。');dt=null;}
   out.sensible=div(mul(n('massFlow'),n('cp'),dt),3600);
@@ -36,6 +45,16 @@ export function calculatePublicModule(kind,values){
   if(out.cycles===0)warnings.push('每日运行时间不足一个完整周期，不能核对该批次处理能力。');out.requiredVolume=div(out.cakeVolume,mul(online(),out.cycles));out.availableDaily=mul(n('chamber'),online(),out.cycles);out.margin=finite(out.availableDaily)&&finite(out.cakeVolume)?out.availableDaily-out.cakeVolume:null;if(finite(out.margin)&&out.margin<0)warnings.push('所选滤室容积的日处理能力不足，需调整台数、容积或周期。');
  }
  for(const k of Object.keys(out))if(!finite(out[k]))out[k]=null;
- return {outputs:out,warnings:[...new Set(warnings)]};
+ const supply=electricDesign(kind,values);
+ // TZ-RS-13 §四 gives a sizing voltage. Working power always uses the project's operating point.
+ if(supply){
+  warnings.push(...supply.hydraulics.warnings);
+  const conflict=n('voltage')>supply.voltage;
+  if(conflict)warnings.push('每堆工作电压 '+n('voltage')+' V 超过准则计算的 '+supply.voltage+' V，请复核膜对数和电源额定电压。选型功率待确认，运行功率仍按填写的工作电压计算。');
+  supply.voltageConflict=conflict;
+  supply.densityStatus=densityStatus;
+  supply.ratedKw=conflict||densityStatus==='exceeded'||densityStatus==='invalid'?null:div(mul(supply.voltage,out.current),1000);
+ }
+ return {outputs:out,...(supply?{supply}:{}),warnings:[...new Set(warnings)]};
 }
 

@@ -4,6 +4,8 @@ import express from "express";
 import { installPreview, hasPreviewWork } from './preview-routes.mjs';
 import { previewAI,askAI,cancelAI } from './preview-ai.mjs';
 import {installKnowledgeAI} from './knowledge-ai.mjs';
+import {installKnowledgeMaterials} from './knowledge-materials.mjs';
+import {projectMeasurementEvidence} from './knowledge-project.mjs';
 import {installKnowledgeDiagnosis} from './knowledge-diagnosis.mjs';
 import multer from "multer";
 import fs from "node:fs";
@@ -106,10 +108,11 @@ const cleanFile = ({ path: _, text, tables, sheets, ...f }) => ({
 });
 installAdminComputerRoutes(app);
 installPreview(app);
-const knowledgeDiagnosis=installKnowledgeDiagnosis(app,{dataDir:DATA,knowledgeDir:process.env.ZHOUZHI_KNOWLEDGE_DATA||DATA,ask:askAI,cancel:cancelAI});
+installKnowledgeMaterials(app,{dataDir:process.env.ZHOUZHI_KNOWLEDGE_DATA||DATA,isAdmin:()=>!isMember()});
+const knowledgeDiagnosis=installKnowledgeDiagnosis(app,{projectEvidence:id=>projectMeasurementEvidence(getProject(id)),dataDir:DATA,knowledgeDir:process.env.ZHOUZHI_KNOWLEDGE_DATA||DATA,ask:askAI,cancel:cancelAI});
 app.get('/api/knowledge/status',(_req,res)=>res.json(knowledgeSummary(DATA,{admin:!isMember()})));
 app.get('/api/knowledge/tips',(_req,res)=>{try{res.json({tips:knowledgeTips(DATA)});}catch{res.json({tips:[]});}});
-if(!isMember())installKnowledgeAI(app,{dataDir:DATA,ask:askAI,cancel:cancelAI,isAdmin:()=>!isMember()});
+const knowledgeReview=isMember()?null:installKnowledgeAI(app,{dataDir:DATA,ask:askAI,cancel:cancelAI,isAdmin:()=>!isMember()});
 const cleanProject = (p) => ({
   ...p,
   stepOneFiles: p.stepOneFiles ? {uploads:p.stepOneFiles.uploads.map(({analysis:_,applied:__,path:___,...d})=>d),exports:p.stepOneFiles.exports.map(({path:_,...d})=>d)} : undefined,
@@ -156,7 +159,7 @@ app.get("/api/bootstrap", (req, res) =>
 );
 app.post("/api/engine/connect", async (req, res) => {
   if (
-    knowledgeDiagnosis.isRunning() || hasPreviewWork() || store.jobs.some((j) => ["running", "approval", "queued"].includes(j.status))
+    knowledgeDiagnosis.isRunning() || knowledgeReview?.isRunning() || hasPreviewWork() || store.jobs.some((j) => ["running", "approval", "queued"].includes(j.status))
   )
     return res.status(409).json({ error: "请先停止运行中的任务" });
   codex.ready = null;
@@ -182,7 +185,7 @@ app.put("/api/engine/provider", async (req, res) => {
   if (providerChanging)
     return res.status(409).json({ error: "API 连接正在保存，请稍候" });
   if (
-    knowledgeDiagnosis.isRunning() || hasPreviewWork() || store.jobs.some((j) => ["running", "approval", "queued"].includes(j.status))
+    knowledgeDiagnosis.isRunning() || knowledgeReview?.isRunning() || hasPreviewWork() || store.jobs.some((j) => ["running", "approval", "queued"].includes(j.status))
   )
     return res.status(409).json({ error: "请先停止运行中的任务，再切换 API" });
   providerChanging = true;
