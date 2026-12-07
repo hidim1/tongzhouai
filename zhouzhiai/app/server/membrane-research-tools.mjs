@@ -4,6 +4,7 @@ import {knowledgeAvailable,knowledgeLookup} from './knowledge-reference.mjs';
 import {lookupGraph,caseScope} from './knowledge-graph.mjs';
 import {pumpCandidates} from './membrane-pump-evidence.mjs';
 import {loopAllowance} from '../shared/membrane-standard-design.mjs';
+import {createReferenceBasis} from './membrane-reference-basis.mjs';
 
 const text={type:'string'};
 const positive={type:'number',exclusiveMinimum:0};
@@ -23,6 +24,7 @@ export function outerPipeBudget(rates,metres,fittings) {
 }
 
 export function researchTools(dataDir) {
+  const basis=knowledgeAvailable(dataDir)?createReferenceBasis(dataDir):null;
   const definitions=[
     {name:'membrane_pump_duty',description:'只筛单个运行点的南方泵曲线。flow 为 m³/h，head 为 m，泵壳耐压 pressure 为 bar，未知传0，连接形式未知传空字符串。共用泵双点筛选用 membrane_pump_shared_duty。',inputSchema:object(pumpPoint)},
     {name:'membrane_pump_shared_duty',description:'只在明确同一台泵兼生产和清洗且两个单泵运行点都已确认时使用。生产用 flow、head，清洗用 cipFlow、cipHead，单位分别为 m³/h、m。泵壳所需耐压 pressure 用 bar，未知传0，连接形式未知传空字符串。按同一曲线逐点筛选。每个候选的 dutyChecks 同列生产和清洗，q 为流量，head 为所需扬程，availableHead 为曲线扬程。',inputSchema:object({...pumpPoint,cipFlow:positive,cipHead:positive})},
@@ -33,8 +35,10 @@ export function researchTools(dataDir) {
     name:'membrane_outer_pipe_budget',description:'按已知材质、管径、管长（米）、弯头及三通合计数量估算外围材料费和施工费。缺值先澄清。',inputSchema:object({material:text,size:text,metres:{type:'number',minimum:0},fittings:count})});
   if(knowledgeAvailable(dataDir))definitions.push({
     name:'membrane_research',description:'检索本地研发准则、工程案例、泵手册、选材、品牌配置及图纸文字。优先使用项目条件和已采用清单。历史值只供对照，冲突列出来源，OCR和图纸文字须核原件。每次用1至240字符查询一个主题，保留指定文件名和版本，多主题分开查。',inputSchema:object({query:{type:'string',minLength:1,maxLength:240}})});
-  return {definitions,execute(name,args){
+  if(basis)definitions.push(...basis.definitions);
+  return {definitions,validationIssues:()=>basis?.validationIssues()||[],basisSnapshot:()=>basis?.snapshot()||null,execute(name,args){
     if(!definitions.some(d=>d.name===name))throw Error('当前任务没有此工具');
+    if(basis?.definitions.some(d=>d.name===name))return basis.execute(name,args);
     switch(name){
       case 'membrane_research': {
         if(!knowledgeAvailable(dataDir))throw Error('当前账号无法读取知识库');
@@ -53,7 +57,7 @@ export function researchTools(dataDir) {
           if(!found.has(n)&&counts.length===1&&!search.missingDocuments?.length&&(historical||/泵/.test(args.query)))warnings.push(n+'壳对应的 SW8040-8N40N1-V1H4 标准案例未在本次结果中命中。通用手册不能证明该案例的选型或工况，请核对项目原件。');
           if(!found.has(n)&&counts.length>1&&(historical||/对比|比较|冲突|分别/.test(args.query)||counts.some(k=>found.has(k))))warnings.push(n+'壳在本次结果中没有对应的标准案例，请单独检索，不跨案例补值。');
         }
-        return {passages,sources:search.sources,warnings,scope:'案例只限对应配置。摘录可能截断同类设备，只能说明已见条目，未核完整原表不得断言仅有一台或一种功率。图纸文字不能单独证明数量。识别内容、历史单价及冲突项须复核。'};
+        return basis.noteSearch({passages,sources:search.sources,warnings,scope:'案例只限对应配置。摘录可能截断同类设备，只能说明已见条目，未核完整原表不得断言仅有一台或一种功率。图纸文字不能单独证明数量。识别内容、历史单价及冲突项须复核。'});
       }
       case 'membrane_pump_duty':
       case 'membrane_pump_shared_duty': {

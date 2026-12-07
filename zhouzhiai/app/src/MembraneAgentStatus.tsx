@@ -31,6 +31,10 @@ export function MembraneAgentStatus({jobs}:{jobs:any[]}) {
         </div>
         {job.status==='running' && <p role="status">{job.phase||agent?.phase||'正在执行任务'}</p>}
         {agent && <small>已执行 {agent.toolCalls} 次工具调用 · {agent.rounds} 轮处理</small>}
+        {agent?.referenceReview && <details><summary>资料检查 · {agent.referenceReview.standardsUsed} 项准则引用 · {agent.referenceReview.pending.length} 项待确认</summary>
+          <p className="mw-hint">准则需适用于本项目，引用与程序校验不代表工程审签。</p>
+          {!!agent.referenceReview.pending.length && <ul>{agent.referenceReview.pending.map((item:string,index:number)=><li key={index}>{item}</li>)}</ul>}
+        </details>}
         {failed && <div className="zh-inline-error" role="alert"><p>{job.error||agent?.error||'任务未完成，请检查资料后重新发起。'}</p>{(job.errorCode||agent?.errorCode)&&<small>错误编号：{job.errorCode||agent.errorCode}</small>}<p>本次未完成交付。处理上述问题后，请从对应步骤重新发起任务。</p></div>}
         {!!agent?.events?.length && <details><summary>查看执行记录</summary><ol>{agent.events.map((event:any,index:number)=><li key={index}><time>{new Date(event.at).toLocaleTimeString('zh-CN',{hour12:false,timeZone:'Asia/Taipei'})}</time> {event.phase}{event.status==='failed'?'（未完成）':''}</li>)}</ol></details>}
       </article>;

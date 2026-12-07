@@ -15,6 +15,21 @@ def recognize(binary, image, output):
     return json.loads(output.read_text())
 
 
+def empty_sheet(z, part):
+    """Only a genuinely empty sheet; absent raster images alone are not proof."""
+    if not part.startswith('xl/worksheets/') or z.getinfo(part).file_size > 2 * 1024 * 1024:
+        return False
+    raw = z.read(part)
+    if b'<!DOCTYPE' in raw.upper() or b'<!ENTITY' in raw.upper():
+        raise ValueError('OCR_EXTERNAL_DEFINITION')
+    root = ET.fromstring(raw)
+    layout = {'sheetPr', 'dimension', 'sheetViews', 'sheetFormatPr', 'cols', 'sheetData',
+              'printOptions', 'pageMargins', 'pageSetup', 'headerFooter'}
+    if any(n.tag.rsplit('}', 1)[-1] not in layout for n in root):
+        return False
+    return not any((n.text or '').strip() or n.tag.rsplit('}', 1)[-1] in ('f', 'v', 'is') for n in root.iter())
+
+
 def run(file, kind, ordinal, binary, source_part=""):
     results = []
     with tempfile.TemporaryDirectory(prefix='zhouzhi-ocr-page-') as tmp:
@@ -87,6 +102,11 @@ def run(file, kind, ordinal, binary, source_part=""):
                     image = folder / (str(len(results)) + Path(target).suffix)
                     image.write_bytes(z.read(target))
                     results.append((target, recognize(binary, image, folder / 'ocr.json')))
+                if not results and file.suffix.lower() == '.xlsx' and empty_sheet(z, original_part):
+                    return {'text': '', 'lines': [], 'blankCandidate': True, 'reviewRequired': False,
+                            'metadata': {'engineVersion': 'mac-text-v1', 'sourceOrdinal': ordinal,
+                                         'sourcePart': source_part, 'emptyWorksheet': True,
+                                         'note': '核对原XML为空工作表，无单元格值、公式、文字或图形对象；不是OCR失败，不补造内容。'}}
             if not results:
                 raise ValueError('OCR_SLIDE_HAS_NO_RASTER_IMAGE')
         else:

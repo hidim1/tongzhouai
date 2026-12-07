@@ -18,12 +18,16 @@ function run(binary,args,timeout=360000){return new Promise((resolve,reject)=>{
  const timer=setTimeout(()=>{p.kill('SIGKILL');finish(Error('LOCAL_EXTRACTION_TIMEOUT'));},timeout);
  p.stderr.on('data',b=>{stderr=(stderr+b).slice(-2000);});p.on('error',()=>finish(Error('LOCAL_EXTRACTOR_UNAVAILABLE')));p.on('exit',code=>finish(code?Error('LOCAL_EXTRACTION_FAILED: '+stderr.replace(/\n/g,' ').slice(-500)):null));
  });}
-export async function extractPending(store,{python=process.env.ZHOUZHI_PYTHON||'python3',concurrency=2,onProgress=()=>{}}={}){
+export async function extractPending(store,{python=process.env.ZHOUZHI_PYTHON||'python3',concurrency=2,onProgress=()=>{},blobHashes=null,retryFailed=false}={}){
  if(!Number.isSafeInteger(concurrency)||concurrency<1||concurrency>4)throw Error('解析并发须为1至4');
+ if(blobHashes!==null&&(!Array.isArray(blobHashes)||blobHashes.some(h=>! /^[a-f0-9]{64}$/.test(h))))throw Error('解析资料范围无效');
+ const queue=blobHashes===null?null:[...new Set(blobHashes)];
  let completed=0,failed=0;
  async function worker(){
   while(true){
-   const task=store.claim({leaseMs:600000});if(!task)return;
+   if(queue&&!queue.length)return;
+   const task=store.claim({leaseMs:600000,...(queue?{blobHash:queue.shift(),retryFailed}:{})});
+   if(!task){if(queue)continue;return;}
    try{
     let file;
     for(const relative of task.locations){try{file=knowledgeFile(store.dataDir,relative);break;}catch{}}

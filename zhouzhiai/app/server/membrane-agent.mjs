@@ -1,4 +1,5 @@
 import {researchTools} from './membrane-research-tools.mjs';
+import {membraneReferenceInstructions} from './membrane-reference-basis.mjs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {DATA} from './config.mjs';
@@ -79,12 +80,18 @@ export function publicMembraneAgent(job) {
   const runs = job.checkpoint?.membraneAgent?.runs;
   if (!runs?.length) return undefined;
   const latest = runs.at(-1);
+  const basis=latest.referenceBasis;
   return {
     status:job.status === 'running' ? latest.status : job.status,
     phase:latest.phase,
     rounds:runs.reduce((n,r) => n+(r.rounds||0),0),
     toolCalls:runs.reduce((n,r) => n+(r.toolCalls||0),0),
     events:runs.flatMap(r => r.events||[]).slice(-12).map(({at,phase,status}) => ({at,phase,status})),
+    ...(basis?{referenceReview:{
+      standardsUsed:basis.decisions.filter(d=>d.action==='adopt'&&d.role==='company_standard').length,
+      pending:basis.gaps.slice(0,30).map(g=>publicError(redact(String(g))).slice(0,1000)),
+      engineeringApproved:false,
+    }}:{}),
     ...(latest.error ? {error:latest.error.message, errorCode:latest.error.code} : {}),
   };
 }
@@ -100,7 +107,7 @@ candidate 只包含工具定义的业务字段，不加最终交付专用的顶�
 
 // Same askAI signature as the existing assistant. Domain modules provide their
 // scoped tools/validators; this runner owns the persistent feedback loop.
-export function createMembraneAgent({askAI, db, save, cancelAI=async()=>{},specialty='膜预算'}) {
+export function createMembraneAgent({askAI, db, save, cancelAI=async()=>{},specialty='膜预算',knowledgeDataDir=process.env.ZHOUZHI_KNOWLEDGE_DATA||DATA}) {
   const active = new Set();
   async function run(id, task, schema, images=[], progress=()=>{}, effort='medium', options={}) {
     const job = db.jobs.filter(j => j.projectId && j.type !== 'general' && (j.id===id || id.startsWith(j.id+'-')))
@@ -143,6 +150,7 @@ export function createMembraneAgent({askAI, db, save, cancelAI=async()=>{},speci
       if (!record.plan?.length) issues.push('尚未制定执行步骤，请调用 membrane_plan。');
       for (const name of required) if (!readTools.has(name)) issues.push('缺少实际读取回执：'+name);
       for (const [name,message] of unresolved) issues.push(name+' 尚未成功：'+message);
+      issues.push(...(research.validationIssues?.()||[]));
       if (!matchesOutputSchema(candidate,schema)) issues.push('结果不符合本轮结构、字段或类型要求。');
       if (!issues.length && options.agentValidate) {
         try { await options.agentValidate(candidate); }
@@ -154,8 +162,8 @@ export function createMembraneAgent({askAI, db, save, cancelAI=async()=>{},speci
     // selection here can conflict with that revision and exhaust the planning time.
     const drawingPlan=options.evidenceScope==='drawing-plan';
     const nativeQuantity=options.evidenceScope==='native-quantity';
-    const instructions=agentInstructions(drawingPlan,nativeQuantity);
-    const research=(drawingPlan||nativeQuantity)?{definitions:[]}:researchTools(process.env.ZHOUZHI_KNOWLEDGE_DATA||DATA);
+    const research=(drawingPlan||nativeQuantity)?{definitions:[]}:researchTools(knowledgeDataDir);
+    const instructions=agentInstructions(drawingPlan,nativeQuantity)+(research.definitions.some(t=>t.name==='membrane_reference_catalog')?'\n'+membraneReferenceInstructions:'');
     const definitions = [
       ...research.definitions,
       {name:'membrane_read_task',description:'分页读取当前任务完整要求和已绑定资料；page 从0开始，按 nextPage 继续到末尾。',inputSchema:object({page:{type:'integer',minimum:0}})},
@@ -192,6 +200,7 @@ export function createMembraneAgent({askAI, db, save, cancelAI=async()=>{},speci
           record.plan=structuredClone(args.steps);value={saved:true,steps:record.plan};phase('已制定步骤，正在执行');
         } else if (research.definitions.some(t=>t.name===name)) {
           value=research.execute(name,args);
+          record.referenceBasis=research.basisSnapshot();
           phase('正在核对研发资料和选型依据');
         } else if (name==='membrane_calculate') {
           value=calculate(args.expression);phase('正在核对计算结果');

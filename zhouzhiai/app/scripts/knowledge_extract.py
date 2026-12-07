@@ -176,12 +176,52 @@ def extract_pdf(file, pdftotext, pdfinfo):
     return result(units, ['按真实PDF页码保存文字层；图像、图表及扫描文字尚未OCR，文字层非空不代表图像内容已覆盖。'], {'pageCount': count})
 
 
+def extract_dwg(file):
+    # Local text inventory only. Block definitions and attributes are NOT counts
+    # of installed devices, and text order is NOT flow topology or drawing pages.
+    with tempfile.TemporaryDirectory(prefix='zhouzhi-knowledge-dwg-') as tmp:
+        output = Path(tmp) / 'drawing.json'
+        proc = subprocess.run([os.environ.get('ZHOUZHI_DWGREAD_BIN', 'dwgread'),
+                               '-O', 'JSON', '-o', str(output), str(file)],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=180)
+        if proc.returncode or not output.is_file():
+            raise ValueError('DWG_TEXT_EXTRACTION_FAILED')
+        if output.stat().st_size > 256 * 1024 * 1024:
+            raise ValueError('DWG_TEXT_TOO_LARGE')
+        objects = json.loads(output.read_text(encoding='utf-8')).get('OBJECTS')
+        if not isinstance(objects, list):
+            raise ValueError('DWG_OBJECTS_MISSING')
+    entries = []
+    for obj in objects:
+        if obj.get('entity') not in ('TEXT', 'MTEXT', 'ATTRIB', 'ATTDEF'):
+            continue
+        raw = obj.get('text', obj.get('text_value', ''))
+        if not isinstance(raw, str) or not raw.strip():
+            continue
+        text = raw.replace('\\P', '\n').replace('%%d', '°').replace('%%c', 'Ø')
+        text = re.sub(r'\\[A-Za-z][^;]*;', '', text).replace('{', '').replace('}', '')
+        handle = obj.get('handle', [])
+        handle = str(handle[-1]) if isinstance(handle, list) and handle else 'unknown'
+        entries.append({'handle': handle, 'entity': obj['entity'], 'rawText': raw, 'text': text})
+    units = []
+    for start in range(0, len(entries), 80):
+        batch = entries[start:start+80]
+        units.append(unit(len(units)+1, 'document', '图纸文字片段 '+str(len(units)+1)+'（非图幅页码）',
+                          '\n'.join('['+x['entity']+' #'+x['handle']+'] '+x['text'] for x in batch),
+                          {'extraction': 'dwg_text_inventory', 'entities': batch, 'topologyVerified': False}))
+    if not units:
+        units = [unit(1, 'document', '图纸文字（未提取到）', '')]
+    return result(units, ['仅提取图纸文字、属性与块定义，未核验图框、空间位置、连接关系和设备数量；文字顺序不是流程顺序，不能作为施工图或选型定论。'])
+
+
 def extract(file, pdftotext, pdfinfo):
     ext = file.suffix.lower()
     if ext == '.pdf':
         return extract_pdf(file, pdftotext, pdfinfo)
     if ext in ('.docx', '.pptx', '.xlsx'):
         return extract_office(file)
+    if ext == '.dwg':
+        return extract_dwg(file)
     if ext == '.png':
         with file.open('rb') as f:
             header = f.read(24)
