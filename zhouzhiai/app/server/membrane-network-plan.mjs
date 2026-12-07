@@ -1,3 +1,6 @@
+import {detachPressureSchedule,matchedSchedule} from './membrane-design-intake.mjs';
+import {pressurePlan,addStudyInstruments} from './membrane-pressure-plan.mjs';
+import {routeDesign} from './membrane-route-design.mjs';
 import {catalog} from '../shared/membrane-step-one-catalog.mjs';
 import {calculatePublicModule} from '../shared/membrane-step-one-public-math.mjs';
 import {createHash} from 'node:crypto';
@@ -14,9 +17,10 @@ export function unitInput(d,m,index=0){
  const draft=structuredClone(d),ns=draft.processRoutes.nodes,at=ns.findIndex(n=>n.id===m.id),node=ns[at];
  // One unit is the sizing basis. Earlier same-type units only reserve tag numbers.
  if(index)ns.splice(at,0,{...node,id:'route-00000000-0000-4000-8000-000000000000',values:{...node.values,deviceCount:String(index)}});
+ const detached=detachPressureSchedule(node);
  node.values.deviceCount='1';draft.values.F5=String(+d.values.F5+(index?1:0));
  if(node.review?.values)Object.assign(node.review.values,missingArrangementValues(node));
- return {draft,node};
+ return {draft,node,detached};
 }
 export function planProject(input,edits={},sources=new Map()){
  const d=normalizeStepOne(input),plan=layout(d),rows=[],warnings=[];
@@ -35,7 +39,9 @@ export function planProject(input,edits={},sources=new Map()){
   if(edge.flow!==null&&edge.flow>mean+0.000001)warnings.push(src.ref+' '+edge.stream+' 所填流量高于生产批次平均值，请核实储罐和运行时段。');
  }
  for(const m of plan.modules){
-  const {draft,node}=unitInput(d,m);m.coil=coil(node.type)&&['C10','C11','F7','F10','F11'].some(k=>node.values[k]?.trim());
+  const {draft,node,detached}=unitInput(d,m);
+  if(detached)warnings.push(m.ref+' 设计压力已改变，停用配套的 40 bar 物料和泵工况。原装芯、排列及清洗罐需复核。');
+  m.coil=coil(node.type)&&['F14','C10','C11','F7','F10','F11'].some(k=>node.values[k]?.trim());
   m.params=moduleFields(node.type).filter(f=>node.values[f.cell]&&f.cell!=='deviceCount').map(f=>[f.label,node.values[f.cell],f.unit||'']);
   const profile=catalog.publicCatalog.profiles[node.type];
   if(profile){
@@ -50,7 +56,15 @@ export function planProject(input,edits={},sources=new Map()){
   m.units=Array.from({length:m.count},(_,k)=>m.ref+'-'+String(k+1).padStart(2,'0'));
   if(!m.coil){
    rows.push({id:m.id+'/system',whole:true,section:m.label,name:m.custom?m.type:m.type+'设备',spec:m.model,material:'',brand:'',qty:m.count,unit:'台',module:m.id});
-   warnings.push(m.ref+' 按整机列项，内部物料需依据本机资料补充。');continue;
+   if(node.type==='DTRO'){
+    // A membrane element count is not necessarily a count of DT modules.
+    const hits=[...(node.values.processRequirement||'').normalize('NFKC').matchAll(/(?:^|[。;\n])\s*每台(?:设备)?\s*DTRO膜组件数量\s*[:=]?\s*([1-9]\d{0,4})\s*(?:个|套|支)?\s*(?=$|[。;\n])/gi)];
+    const per=hits.length===1?Number(hits[0][1]):null;
+    for(const [key,name] of [['check','透析出口止回阀'],['sample','透析出口取样阀']])
+     rows.push({id:m.id+'/dtro-'+key,section:m.label+' · 整机内含',name,spec:'每组件 1 台',material:'',brand:'',unit:'台',per,qty:per===null?null:per*m.count,module:m.id,sourceKey:'dtro-'+key});
+    if(!per)warnings.push(m.ref+' 请在工艺要求中单独一行填写“每台DTRO膜组件数量＝实际数值”，两类出口阀逐组件核量。');
+   }else warnings.push(m.ref+' 按整机列项，内部物料需依据本机资料补充。');
+   continue;
   }
   const ledger=buildProjectEquipment(draft,node,null,sources.get(m.id));
   m.prefix=ledger.tagContext?.prefix||null;m.design=ledger.design;
@@ -60,8 +74,9 @@ export function planProject(input,edits={},sources=new Map()){
   for(const e of ledger.entries){
    if(e.configuration==='excluded'||!costListIncludes(e))continue;
    const q=Number.isFinite(e.quantity)?e.quantity:null;
-   rows.push({id:m.id+'/'+e.key,module:m.id,section:m.label+' · '+e.section,name:e.name,spec:projectCostSpec(e)||'',material:e.material||'',brand:e.brand||'',unit:e.unit||'',per:q,qty:q===null?null:q*m.count,sourceKey:e.key});
+   rows.push({id:m.id+'/'+e.key,module:m.id,section:m.label+' · '+e.section,name:e.name,spec:projectCostSpec(e)||(e.key==='cost-35'&&e.model==='面积待确认'?'面积待确认':''),material:e.material||'',brand:e.brand||'',unit:e.unit||'',per:q,qty:q===null?null:q*m.count,sourceKey:e.key});
   }
+  if(!sources.has(m.id))addStudyInstruments(m,node,rows,warnings,matchedSchedule(node.values,node.review?.values||{}),detached,d.values.C20);
  }
  for(const [i,a] of plan.assets.entries()){
   const members=plan.modules.filter(m=>a.members.includes(m.id));
@@ -97,8 +112,19 @@ export function planProject(input,edits={},sources=new Map()){
    m.detail=false;warnings.push(m.ref+' 单机配置已人工调整，需复核内部连接，仅出总图。');
   }
  }
+ for(const m of plan.modules.filter(m=>m.coil)){
+  const node=d.processRoutes.nodes.find(n=>n.id===m.id);
+  if(m.replaced?.some(n=>!['控制系统','框架'].includes(n))||rows.some(r=>r.module===m.id&&r.manualQty&&!['控制系统','框架'].includes(r.name)))continue;
+  const design=routeDesign(d,node,node.review?.values||{},rows.filter(r=>r.module===m.id));
+  if(design){m.routeDesign=design;warnings.push(...design.warnings.map(w=>m.ref+' '+w))}
+ }
+ for(const m of plan.modules){
+  const node=d.processRoutes.nodes.find(n=>n.id===m.id);
+  const pressure=pressurePlan(d,node,m.conditions,rows.filter(x=>x.module===m.id));
+  if(pressure){m.pressure=pressure;warnings.push(...pressure.warnings.map(t=>m.ref+' '+t))}
+ }
  const key=hash([engineeringKey(d),[...sources].map(([id,s])=>[id,hash(s)])]);
- return {...plan,rows,warnings,key,version:hash([key,rows])};
+ return {...plan,rows,warnings,key,version:hash([key,rows,...plan.modules.filter(m=>m.pressure).map(m=>m.pressure),...plan.modules.filter(m=>m.routeDesign).map(m=>m.routeDesign)])};
 }
 export const linkLabel=(plan,e)=>[plan.modules.find(m=>m.id===e.from).ref,'→',plan.modules.find(m=>m.id===e.to).ref,e.stream,e.flow===null?'支路流量待确认':e.flow+' m³/h',e.availableMean==null?'':'上游批均 '+e.availableMean+' m³/h'].join(' ');
 export const moduleLabel=m=>m.label+' × '+m.count+' 台'+(m.model?' · '+m.model:'')+' · '+(m.running===null?'运行台数待确认':'运行 '+m.running+' / 备用 '+(m.count-m.running));

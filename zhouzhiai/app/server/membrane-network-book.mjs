@@ -49,6 +49,12 @@ export async function networkBook(d,plan,sources=new Map()){
   const n=++scale.end;counts.set(m.id,n);
   scale.rows.push(row(n,[m.ref,m.route,m.type,m.count,m.running??'待确认',m.running===null?'待确认':m.count-m.running,m.model]));
  }
+ for(const m of plan.modules)if(m.pressure){
+  for(const line of [m.pressure.title,...m.pressure.notes,...m.pressure.warnings])banner(scale,m.ref+'　'+line,'N');
+ }
+ for(const m of plan.modules)if(m.routeDesign){
+  for(const line of [...m.routeDesign.notes,...m.routeDesign.warnings])banner(scale,m.ref+'　'+line,'N');
+ }
  for(const e of plan.links)banner(scale,linkLabel(plan,e));
  for(const a of plan.assets){const r=plan.rows.find(x=>x.id===a.ref);banner(scale,a.ref+' '+a.scope+' '+a.name+' '+(r.qty??'待确认')+a.unit+' '+r.spec+' '+r.material)}
  banner(blocks[3],'以下按单台工况分列。共用设备及运行台数须按项目清单核实，单台小计不可直接相加。','N');
@@ -89,7 +95,10 @@ export async function networkBook(d,plan,sources=new Map()){
  for(const r of entries){
   if(r.manualQty||r.qty==null)continue;
   if(!locations.has(r.module)){
-   if(counts.has(r.module))formulas.set(r.row,"'规模计算表'!D"+counts.get(r.module));
+   if(counts.has(r.module)){
+    const cell="'规模计算表'!D"+counts.get(r.module);
+    formulas.set(r.row,r.sourceKey?.startsWith('dtro-')?r.per+'*'+cell:cell);
+   }
    continue;
   }
   const off=locations.get(r.module),q="'规模计算表'!F"+(off+34);

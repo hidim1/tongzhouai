@@ -1,3 +1,4 @@
+import {coilGrades,coilClass} from './membrane-pressure-class.mjs';
 import {valveNoiseReview} from './membrane-valve-noise.mjs';
 import {declaredDuplexGrade,needsDuplexGrade} from './membrane-duplex-grade.mjs';
 import {deriveCaseWorkflow} from './membrane-case-workflow.mjs';
@@ -78,7 +79,7 @@ export function evaluateCoilSelection(values={},review={},notes={},context={}){
  const checks=[],requirements=[],source=p=>'研发准则正文'+p+'页';
  const add=(id,label,status,reason,{key='',value=null,unit='',blocking=status==='conflict',...extra}={})=>checks.push({id,label,status,reason,key,value,unit,blocking,...extra});
  for(const issue of selectionInputIssues(review))add('input-'+issue.key,'选型条件','conflict',issue.message,{key:issue.key,source:'本模块明确填写'});
- const pressure=n(values.F14),grades=[6,10,16,25,40,63,100,120,160],grade=pressure>0?grades.find(x=>x>=pressure)??null:null;
+ const pressure=n(values.F14),grades=coilGrades,grade=coilClass(pressure)?.grade??null;
  add('pressure-grade','系统研发压力档',pressure===null?'pending':pressure<=0?'conflict':grade===null?'pending':'recommendation',grade?'按已填设计最高压力筛选的最小准则档位；不代替运行压力或逐段额定压力':'缺设计压力或已超准则表范围；不向外推定压力档',{key:'F14',value:grade,unit:'bar',candidates:grades.filter(x=>pressure>0&&x>=pressure),source:source(6)});
  const app=review.selectionApplication,hot=review.selectionHotSanitation,solids=review.selectionHighSolids;
  let housings=[];

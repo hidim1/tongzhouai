@@ -31,10 +31,10 @@ export function MembraneWorkspace({project,boot,state,busy,perform,onUpload,onCr
  useEffect(()=>{setImageDescription('');setReferenceId('');},[v?.id]);
  useEffect(()=>{downloadRef.current?.dispose();downloadRef.current=null;setDownloadFile(null);},[v?.id,v?.revision,v?.technical?.createdAt,v?.technicalIsCurrent,brief]);
  const exportVersion=(type:string)=>perform(async()=>{const f:any=await api(`/preview/versions/${v.id}/export`,{type,brief});await saveDownload(f);});
- const [scope,setScope]=useState<any>(null),[single,setSingle]=useState(false);
- useEffect(()=>setSingle(false),[project.id]);
- const multi=scope?.id===project.id&&scope.wide;
- const aggregate=multi&&!single;
+ const [scope,setScope]=useState<any>(null),[single,setSingle]=useState<boolean|null>(null);
+ useEffect(()=>setSingle(null),[project.id]);
+ const multi=scope?.id===project.id&&(scope.wide||scope.pressureOption);
+ const aggregate=multi&&(single===null?scope.wide:!single);
  const technicalCurrent=v?.technical&&v.technicalIsCurrent!==false&&(v.technical.brief||'')===brief&&v.technical.sourceRevision===(v.revision||0)&&JSON.stringify(v.technical.sourceFiles?.map((f:any)=>f.id))===JSON.stringify(project.files.map((f:any)=>f.id));
  return <div className="mw-workspace">
   <div className="mw-heading"><div><span className="zh-eyebrow">MEMBRANE PROJECT</span><h1>{project.name}</h1></div><div className="zh-actions"><button className="zh-secondary" disabled={busy} onClick={onCreate}><Plus size={16}/>新建项目</button><span className={'mw-ai '+(ready?'ready':'')}><Sparkles size={15}/>{ready?'AI 已连接':configured?'AI 已配置':'AI 待就绪'}</span></div></div>

@@ -1,3 +1,4 @@
+import {coilClass,trialHousing} from '../shared/membrane-pressure-class.mjs';
 import {networkEditor} from './membrane-network-editor.mjs';
 import {unusedBalanceInput} from '../shared/membrane-step-one.mjs';
 import {compareStandard} from '../shared/membrane-standard-design.mjs';
@@ -384,13 +385,16 @@ function createProcessRoutes(root,saved,fields,globalValues,globalNotes,legacyRe
    });
    const actions=make('div','m-flow-actions');
    for(const [delta,label]of [[-1,'前移'],[1,'后移']]){const b=make('button','m-route-move',label);b.type='button';b.disabled=i+delta<0||i+delta>=validCount;b.setAttribute('aria-label','流程'+(i+1)+' '+label);b.addEventListener('click',()=>{[nodes[i],nodes[i+delta]]=[nodes[i+delta],nodes[i]];renderRoutes();syncCards();onChange();});actions.append(b);}
+   if(validCount>1||!m.type||network.groups.length||network.links.length||network.assets.length){
+    const settings=make('button','m-route-move','⋯');settings.type='button';settings.title='流程设置';settings.setAttribute('aria-label','流程'+(i+1)+' 设置');settings.onclick=()=>openSettings();actions.append(settings);
+   }
    const remove=make('button','m-route-remove','删除');remove.type='button';remove.setAttribute('aria-label','删除流程'+(i+1));remove.addEventListener('click',()=>{removed.push({index:i,node:nodes.splice(i,1)[0]});setCount(validCount-1);});actions.append(remove);item.append(actions);
    const view=error(m.id+'-selection',item,select,'流程'+(i+1)+'工艺模块');routeViews.set(m.id,view);chain.append(item);
   }
   if(validCount)routeRoot.append(line);else routeRoot.append(make('p','m-route-empty','请先填写套数，或点击“添加流程”，再为每个节点选择工艺模块。'));
   const actions=make('div','m-flow-toolbar'),add=make('button','m-back','＋ 添加流程');add.type='button';add.disabled=validCount>=100;add.addEventListener('click',()=>setCount(validCount+1));actions.append(add);
   if(removed.length){const undo=make('button','m-back','撤销删除');undo.type='button';undo.addEventListener('click',()=>{const last=removed.pop();nodes.splice(Math.min(last.index,validCount),0,last.node);setCount(validCount+1);});actions.append(undo);}
-  actions.append(make('small','m-route-help','添加或删除流程会同步更新套数；多路线及共用系统可在下方配置。'));routeRoot.append(actions);const arrange=()=>{
+  actions.append(make('small','m-route-help','添加或删除流程会同步更新套数。'));routeRoot.append(actions);const arrange=()=>{
    const items=new Map([...line.querySelectorAll('.m-flow-node')].map(item=>[item.dataset.moduleId,item]));
    const lanes=new Map();
    for(const m of nodes.slice(0,validCount)){
@@ -406,7 +410,7 @@ function createProcessRoutes(root,saved,fields,globalValues,globalNotes,legacyRe
    }
   };
   if(validCount)arrange();
-  networkEditor(routeRoot,network,nodes.slice(0,validCount),()=>{if(validCount)arrange();onChange()});
+  const openSettings=networkEditor(routeRoot,network,nodes.slice(0,validCount),()=>{if(validCount)arrange();onChange()});
  }
  function syncCards(){
   const shown=[];for(let i=0;i<validCount;i++){const m=nodes[i];if(!acceptedModuleTypes.includes(m.type))continue;let c=cards.get(m.id);if(!c)c=makeCard(m);shown.push(c);}
@@ -493,7 +497,7 @@ function createDesignReview(root,saved,onChange,prefix,shared=false){
  row(shellRows,'工艺计算初稿',draftRow);
  adoptDraft.addEventListener('click',()=>{
   if(adoptDraft.hidden)return;
-  linked.delete('cores');state.cores='4';manual.get('cores').input.value='4';onChange();
+  linked.delete('cores');state.cores=adoptDraft.dataset.cores;manual.get('cores').input.value=state.cores;onChange();
  });
  row(shellRows,'选用膜壳装芯数',textInput('cores','选用膜壳装芯数',{unit:'支/壳',integer:true,positive:true}));
  row(shellRows,'建议膜壳数量',output('calculatedShells','建议膜壳数量','支'),'按本次依据的计算总膜数量 ÷ 装芯数，向上取整');
@@ -638,12 +642,12 @@ function createDesignReview(root,saved,onChange,prefix,shared=false){
   firstDraft.textContent=selected.basis ? summary(selected.basis)||'请补充所选依据的进料量与计算参数。'
    : ['浓缩倍率','回收率'].map(b=>{const detail=summary(b);return detail?b+'：'+detail:'';}).filter(Boolean).join('；')||'填写工艺参数后显示计算初稿。';
   const bases=selected.basis?[selected.basis]:['浓缩倍率','回收率'];
-  const canTrialFour=!state.cores?.trim() && !manual.get('cores').input.validity.badInput &&
-   Number(values.F14)>0 && Number(values.F14)<=40 && (!values.F21 || values.F21==='FRP') &&
-   (!state.selectionApplication || ['工业物料','待确认'].includes(state.selectionApplication)) &&
-   state.selectionHighSolids!=='是' && state.selectionHotSanitation!=='是' &&
-   (!values.B17 || values.B17==='工业级');
-  const draftCores=positive(cores)?cores:canTrialFour?4:null;
+  const pressureClass=coilClass(values.F14);
+  if(pressureClass)firstDraft.textContent+=' · '+pressureClass.band+'系统，'+(pressureClass.grade?pressureClass.grade+' bar 研发档':'超出准则分档，需专项核对');
+  const housingTrial=!state.cores?.trim()&&!manual.get('cores').input.validity.badInput?trialHousing(values,state):null;
+  const draftCores=positive(cores)?cores:housingTrial?.cores??null;
+  adoptDraft.dataset.cores=housingTrial?String(housingTrial.cores):'';
+  adoptDraft.textContent=housingTrial?'确认采用每壳 '+housingTrial.cores+' 支':'确认装芯数';
   const scenarios=bases.map(basis=>{
    const r=coilReviewResults(computed,{designBasis:basis,cores:String(draftCores??'')});
    const suggested=r.recommendedShells;
@@ -659,24 +663,24 @@ function createDesignReview(root,saved,onChange,prefix,shared=false){
    return known.map(row=>row.basis+' '+amount(row[key])).join('；');
   }
   const suggested=draftValue('suggested');
-  adoptDraft.hidden=!(canTrialFour && suggested!==null);
-  manual.get('cores').input.placeholder=adoptDraft.hidden?'待确认装芯数':'4（四芯试排）';
+  adoptDraft.hidden=!(housingTrial && suggested!==null);
+  manual.get('cores').input.placeholder=adoptDraft.hidden?'待确认装芯数':housingTrial.cores+'（试排）';
   manual.get('shells').input.placeholder=suggested!==null?suggested+'（试排）':!draftCores?'待确认每壳装芯数':'需进料量、时间、通量和单支面积';
   put('calculatedShells',suggested);
   put('designMembranes',designMembranes??draftValue('count'));
   put('designArea',designArea??draftValue('area'));
   put('spareArea',spare??draftValue('spare'));
   if(!adoptDraft.hidden){
-   firstDraft.textContent+='。若为常规工业物料，按四芯 FRP 试排需 '+suggested+' 根；高悬浮物料需另核装芯数。';
+   firstDraft.textContent+='。'+housingTrial.reason+'。按每壳 '+housingTrial.cores+' 支试排需 '+suggested+' 根。';
   }
   let message='';
   if(!selected.basis)message=suggested!==null?'已按可计算的依据分别试排。选定本次依据后可核定数量。':'选定本次依据前，可分别查看两套工艺计算结果。';
-  else if(!positive(cores))message=!adoptDraft.hidden?'装壳初稿按每壳 4 支试排。请核对本项目装芯数。':'请核对每壳装芯数。';
+  else if(!positive(cores))message=!adoptDraft.hidden?'装壳初稿按每壳 '+housingTrial.cores+' 支试排，请核对本项目装芯数。':'请核对每壳装芯数。';
   else if(!positive(shells))message='请核对建议膜壳数量，或填写项目选用数量。';
   else if(!finite(spare))message='请补全'+selected.basis+'对应的工艺参数。';
   else message=spare<0?'按'+selected.basis+'核对，设计膜面积不足，缺少 '+amount(-spare)+' m²。':'按'+selected.basis+'核对，富裕膜面积为 '+amount(spare)+' m²。';
-  const trialShortage=canTrialFour&&positive(shells)&&positive(selected.area)&&positive(membraneArea)&&shells*4*membraneArea<selected.area;
-  if(trialShortage)message+=' 当前排列 '+shells+' 壳，按四芯试排仅 '+amount(shells*4*membraneArea)+' m²，需 '+amount(selected.area)+' m²；请核对装芯数和排列。';
+  const trialShortage=housingTrial&&positive(shells)&&positive(selected.area)&&positive(membraneArea)&&shells*housingTrial.cores*membraneArea<selected.area;
+  if(trialShortage)message+=' 当前排列 '+shells+' 壳，按本次试排仅 '+amount(shells*housingTrial.cores*membraneArea)+' m²，需 '+amount(selected.area)+' m²；请核对装芯数和排列。';
   status(shellStatus,message,trialShortage||finite(spare)&&spare<0);
   const flowB=shellFlowRating(values.F10,state)?.recommended??null;
   manual.get('loopFlowA').input.placeholder=finite(flowB)?'待确认应用及循环工况':'填写设计流量，或按已选结构与流道推荐';
@@ -705,7 +709,7 @@ function createDesignReview(root,saved,onChange,prefix,shared=false){
   const pumpHints=[];
   if(!values.C8)pumpHints.push('在本模块“运行与储罐”选择运行模式后计算进料和排列。');
   if(values.F10?.trim()==='8040' && !positive(input.loopFlowA) && !positive(flowB))pumpHints.push('8040 只确定规格；单壳循环流量可填写工程值，或按已知结构和流道核对。');
-  if(!adoptDraft.hidden)pumpHints.push('泵表中的试排值沿用上方四芯工业物料假设。');
+  if(!adoptDraft.hidden)pumpHints.push('泵表中的试排值沿用上方工业物料试排条件。');
   status(pumpStatus,[...warnings,...pumpHints].join(' '),warnings.length>0);
   pumpStatus.hidden=!warnings.length&&!pumpHints.length;
   const material=values.F19==='其他'?(notes.F19?.trim()||null):(values.F19?.trim()||null);
@@ -714,7 +718,7 @@ function createDesignReview(root,saved,onChange,prefix,shared=false){
   const previewRows=scenarios.map(row=>{
    const review={...state,designBasis:row.basis};
    if(positive(draftCores)&&!state.cores?.trim())review.cores=String(draftCores);
-   if(canTrialFour&&(!review.selectionApplication||review.selectionApplication==='待确认'))review.selectionApplication='工业物料';
+   if(housingTrial&&(!review.selectionApplication||review.selectionApplication==='待确认'))review.selectionApplication='工业物料';
    if(!state.shells?.trim()&&positive(row.suggested))review.shells=String(row.suggested);
    const trial=deriveCaseWorkflow(values,review,[],lab);
    const design=trial.caseDesign,r=trial.values;

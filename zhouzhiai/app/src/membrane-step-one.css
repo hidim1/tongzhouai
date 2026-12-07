@@ -537,3 +537,8 @@
 #membrane-step-one .mn-row input[type=checkbox]{width:auto}
 
 #membrane-step-one .mn-lane{display:block;margin:10px 0 5px;color:#007d99}
+
+dialog.mn-settings:not([open]){display:none!important}
+dialog.mn-settings[open]{position:fixed;inset:0;margin:auto;width:min(960px,94vw);max-height:82vh;overflow:auto;background:white;padding:18px;border:1px solid #cadce8;border-radius:10px}
+dialog.mn-settings::backdrop{background:#19354440}
+dialog.mn-settings>button{float:right}

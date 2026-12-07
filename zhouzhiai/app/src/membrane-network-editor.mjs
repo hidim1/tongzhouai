@@ -1,6 +1,7 @@
 export function networkEditor(host,net,nodes,changed){
  const el=(tag,text,parent)=>{const x=document.createElement(tag);if(text)x.textContent=text;parent.append(x);return x};
- const box=el('details','',host);box.className='mn-settings';el('summary','路线分配、物流连接与共用系统',box);
+ const box=el('dialog','',host);box.className='mn-settings';box.setAttribute('aria-label','流程设置');
+ const close=el('button','完成',box);close.type='button';close.className='m-back';close.onclick=()=>box.close();
  const body=el('div','',box);
  function render(){
   body.replaceChildren();
@@ -34,5 +35,5 @@ export function networkEditor(host,net,nodes,changed){
   }
   btn(body,'＋ 添加共用系统或物料',()=>net.assets.push({members:[],unit:'套'}));
  }
- render();
+ return ()=>{render();box.showModal()};
 }

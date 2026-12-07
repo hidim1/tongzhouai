@@ -1,3 +1,4 @@
+import {matchedSchedule} from './membrane-design-intake.mjs';
 import {equipmentLedger} from '../shared/membrane-equipment.mjs';
 import {processModules} from '../shared/membrane-process-modules.mjs';
 import {applyDutySelection} from './membrane-duty-selection.mjs';
@@ -88,7 +89,13 @@ export function buildProjectEquipment(draft,node,pricing=null,sourceBackfill=nul
  const moduleMaterialInputs={version:1,values:materials.values,notes:materials.notes};
  const projectCoil=['卷式反渗透','卷式纳滤'].includes(node.type);
  const needsInletProtection=projectCoil&&!graph&&!sourceBackfill&&num(v.F14)>40;
- const revision=PROJECT_EQUIPMENT_REVISION;
+ const importedSources=[11,35,47].map(i=>r['bom'+i+'Source']).filter(x=>/^SW8040-.* 同标准号/.test(x||''));
+ if(importedSources.length){
+  const current=matchedSchedule(v,r)?.match.name;
+  if(!current||importedSources.some(x=>!x.startsWith(current+' ')))throw Error('当前工况与导入的研发清单不再匹配，请重新核对过滤器、换热器和透析止回阀的数量、规格及来源。');
+ }
+ const hasSchedule=/^研发标准号 /m.test(v.processRequirement||'');
+ const revision=hasSchedule?PROJECT_EQUIPMENT_REVISION+'-intake1':PROJECT_EQUIPMENT_REVISION;
  // Without drawn parts the updated permeate duty is otherwise invisible to
  // the document fingerprint. Refresh only drafts affected by this rule.
  const refreshUndrawn=projectCoil&&!sourceBackfill&&!graph&&!needsInletProtection&&piping.detail.pipes.some(provisionalPermeateGrade);
@@ -117,6 +124,9 @@ export function buildProjectEquipment(draft,node,pricing=null,sourceBackfill=nul
   if(knownExclusions.has(row)){configuration='excluded';quantity=0;basis=knownExclusions.get(row);selected=[];}
   if(explicit==='不配置'){if(selected.length&&row!==53)throw Error('项目明细与明确不配置冲突：'+ref.name);if(!r['bom'+row+'Source']?.trim())throw Error('不配置需明确依据：'+ref.name);configuration='excluded';quantity=0;basis=r['bom'+row+'Source'];}
   if(explicit==='配置'&&declared!==null){if(quantity!==null&&quantity!==declared)throw Error('项目设备数量与绘图配置不一致：'+ref.name);if(!selected.length){configuration='needs-design';basis='已填写数量，但未接入本工艺图；需设计确认后绘图，不伪称已核对';} }
+  if(hasSchedule&&!sourceBackfill&&[11,35,47].includes(row)&&explicit==='配置'&&declared>0&&r['bom'+row+'Source']?.trim()&&!selected.length){
+   quantity=declared;basis=r['bom'+row+'Source'];
+  }
   const pi=selected.find(p=>p.pumpIndex!==null)?.pumpIndex??(!graph?({3:0,19:1,20:2,27:3}[row]):undefined),prefix=pi===undefined?null:'pump'+pi;
   const vfdPump=({4:0,21:1,22:2,28:3})[row];
   const dutyPower=prefix?num(r[prefix+'Power']):vfdPump!==undefined?num(r['pump'+vfdPump+'Power']):null;

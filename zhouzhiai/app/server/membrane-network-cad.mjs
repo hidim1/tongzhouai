@@ -1,3 +1,5 @@
+import {drawPressure} from './membrane-pressure-plan.mjs';
+import {drawDesign} from './membrane-route-design.mjs';
 import {DxfWriter,point3d,Units} from './vendor/dxf-writer-2.10.1/index.mjs';
 import DxfParser from 'dxf-parser';
 import {buildProjectEquipment} from './membrane-project-equipment.mjs';
@@ -61,6 +63,10 @@ export function networkCad(d,plan,unit){
  for(const a of plan.assets){
   const r=plan.rows.find(r=>r.id===a.ref);
   text(0,y,[a.ref,a.scope,r.name,(r.qty??'待确认')+r.unit,r.spec,r.material].join('   '),'COMMON');y-=11;
+ }
+ for(const m of plan.modules){
+  if(m.routeDesign)y=drawDesign(m,y-22,{text,line,box});
+  if(m.pressure)y=drawPressure(m,y-12,{text,line,box});
  }
  const bytes=Buffer.from(w.stringify());
  return {bytes,verify(b){

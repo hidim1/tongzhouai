@@ -61,17 +61,19 @@ export function compareStandard(v,r) {
   const name='SW8040-8N40N1-V1H4('+row.shells+')';
   const target=row.feed*0.9;
   const required=Math.ceil(target*1000/10/15/row.area/4);
-  const temperatures=[v.F12,v.F13].map(productionTemperature);
+  const limit=String(v.processRequirement||'').match(/^提资来料温度 ([^\n]+) ℃$/m)?.[1];
+  const temperatures=[v.F12||limit,v.F13].map(productionTemperature);
   const temperatureIssue=temperatures.includes('outside')?'来料温度和设计控温范围均须低于 45 ℃，当前条件超出标准方案。':
     temperatures.includes('unknown')?'来料温度或设计控温上限待确认，暂不套用标准方案。':'';
-  const incompatible=!!temperatureIssue||(v.C9&&v.C9!=='停机 CIP')||/不(?:另)?配(?:置)?第二台增压泵/.test(v.processRequirement||'')||required>row.shells||r.selectionHighSolids==='是'||r.selectionHotSanitation==='是'||
+  const incompatible=!!temperatureIssue||!!(limit&&productionTemperature(limit)!=='ok')||(v.C9&&v.C9!=='停机 CIP')||/不(?:另)?配(?:置)?第二台增压泵/.test(v.processRequirement||'')||r.selectionHighSolids==='是'||r.selectionHotSanitation==='是'||
     (r.selectionApplication&& !['工业物料','待确认'].includes(r.selectionApplication))||
     (v.B17&&v.B17!=='工业级')||(v.F21&&v.F21!=='FRP')||
     [v.F19,v.F23,v.F24].some(material=>material&&material!=='316L')||
     (r.sel_operationProfile&&/无内循环|连续/.test(r.sel_operationProfile));
   const layout={cores:4,shells:row.shells,loopGroups:1,groupsA:1,shellsA:row.shells,groupsB:0,shellsB:0,loopFlowA:12};
   const conflicts=Object.entries(layout).filter(([key,value])=>r[key]?.trim()&&Number(r[key])!==value);
-  return {...row,name,required,layout,temperatureIssue,eligible:!incompatible&&!conflicts.length};
+  const compatible=!incompatible&&!conflicts.length;
+  return {...row,name,required,layout,temperatureIssue,eligible:compatible&&required<=row.shells,...(compatible&&required>row.shells?{capacityShortfall:true}:{})};
 }
 export function standardProposals(v,r,adopted) {
   const match=compareStandard(v,r);
